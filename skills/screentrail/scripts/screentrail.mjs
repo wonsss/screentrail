@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { build } from "./lib/build.mjs";
 import { capture } from "./lib/capture.mjs";
@@ -20,6 +20,8 @@ const HELP = `screentrail: a map of your app's real screens and the buttons betw
   build                     write screentrail/index.html
   open                      build, then open it
   export [file]             one HTML file with the pictures inside, to send to someone
+  export --folder [dir]     the same as a folder, for hosts that take several files
+  export --without <id>     leave this screen's picture out (repeatable)
 
   --root <dir>              the project folder (default: the current one)
   --only <dir>              with scan: only this folder, such as apps/web (repeatable)`;
@@ -37,6 +39,9 @@ const flag = (name) => {
 const root = take("--root");
 const only = [];
 for (let dir; (dir = take("--only")); ) only.push(dir);
+const without = [];
+for (let id; (id = take("--without")); ) without.push(id);
+const folder = flag("--folder");
 const p = project(root);
 const [command, ...rest] = args;
 const log = (...x) => console.log(...x);
@@ -120,8 +125,11 @@ const commands = {
     spawn(cmd, [...a, file], { stdio: "ignore", detached: true }).on("error", () => log("Open that file in a browser.")).unref();
   },
   export() {
-    const r = build(p, loadMap(p), { inline: true, file: rest[0] ? resolve(rest[0]) : join(p.dir, "map.export.html") });
-    log(`${r.file} (${(r.bytes / 1e6).toFixed(1)} MB)\nIt contains every screenshot. Look through it for personal data before you share it.`);
+    const dir = folder && resolve(rest[0] ?? join(p.dir, "share"));
+    if (dir) mkdirSync(dir, { recursive: true });
+    const file = dir ? join(dir, "index.html") : rest[0] ? resolve(rest[0]) : join(p.dir, "map.export.html");
+    const r = build(p, loadMap(p), { share: dir ? "copy" : "inline", without, file });
+    log(`${r.file} (${(r.bytes / 1e6).toFixed(1)} MB${dir ? ", pictures beside it" : ""})\nIt contains every screenshot. Look through it for personal data before you share it.`);
   },
 };
 

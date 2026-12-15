@@ -84,7 +84,11 @@
   .shot.small { width: 260px; max-width: 100%; }
   .shot.small.tall { width: 150px; }
   .shot img { display: block; width: 100%; border-radius: 8px; outline: 1px solid var(--dot); }
-  .mark { position: absolute; border: 2px solid var(--go); border-radius: 5px; box-shadow: 0 0 0 1px #ffffffb3; }
+  .part { position: absolute; }
+  .parts { position: absolute; overflow: hidden; pointer-events: none; }
+  .parts > div { position: relative; }
+  .parts .part { pointer-events: auto; cursor: pointer; }
+  .mark { position: absolute; pointer-events: none; border: 2px solid var(--go); border-radius: 5px; box-shadow: 0 0 0 1px #ffffffb3; }
   .mark .num { position: absolute; right: calc(100% + 1px); top: -5px; box-shadow: 0 0 0 1px #ffffffb3; }
   .mark .num.in { right: auto; left: 2px; top: 2px; }
   .both { display: grid; grid-template-columns: 1fr 1.7fr; gap: 12px; align-items: start; }
@@ -337,9 +341,19 @@ function render() {
       if (s.shot) make("img", { src: DATA.pictures[s.shot].src, alt: "", loading: "lazy" }, card);
       else make("div", { className: "none" }, card, T.none);
     }
+    const parts = [card];
+    if (pictured && s.shot && strong) {
+      // Beside the card, not in it: comment tools stop at the nearest button, which would be the whole card.
+      const clip = make("div", { className: "parts", onclick: () => card.click() }, world);
+      Object.assign(clip.style, { left: p.x + 6 + "px", top: p.y + 32 + "px", width: p.w - 12 + "px", height: p.h - 38 + "px" });
+      const over = make("div", {}, clip);
+      over.style.height = `${(p.w - 12) / ratioOf(s)}px`;
+      nameParts(over, s);
+      parts.push(clip);
+    }
     card.onclick = () => { if (!moved) select(s.id === picked ? null : s.id); };
     for (const [type, on] of [["pointerenter", true], ["pointerleave", false], ["focus", true], ["blur", false]])
-      card.addEventListener(type, () => lines[key]?.forEach((line) => line.classList.toggle("lit", on)));
+      for (const el of parts) el.addEventListener(type, () => lines[key]?.forEach((line) => line.classList.toggle("lit", on)));
     p.nums?.forEach(([n, known], i) => steps.push([p.x + 12 + i * 20, p.y - 5, n, !known]));
   }
   const over = draw("svg", { id: "over" }, world);
@@ -355,11 +369,19 @@ function render() {
   move();
 }
 
+/** Invisible named areas over a picture. Comment tools and screen readers then see "web.home: button Buy", not one flat image. */
+function nameParts(box, s, shot = s.shot) {
+  for (const [name, [x, y, w, h]] of DATA.pictures[shot].names ?? []) {
+    const m = make("span", { className: "part", role: "img", ariaLabel: `${s.id}: ${name}` }, box);
+    Object.assign(m.style, { left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%", height: h * 100 + "%" });
+  }
+}
 function picture(s, parent, marks = [], shot = s.shot, small = false) {
   const p = DATA.pictures[shot];
   if (!p) return;
   const box = make("div", { className: `shot${p.ratio < 1 ? " tall" : ""}${small ? " small" : ""}` }, parent);
   make("img", { src: p.src, alt: s.title }, box);
+  nameParts(box, s, shot);
   for (const [n, [x, y, w, h]] of marks) {
     const m = make("div", { className: "mark" }, box);
     Object.assign(m.style, { left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%", height: h * 100 + "%" });
@@ -440,7 +462,7 @@ function route(s) {
 
 /** The address bar keeps the selection, so a link can point at one screen or one route. */
 function remember() {
-  history.replaceState(null, "", picked ? `#${start ? `${start}>` : ""}${picked}` : location.pathname.split("/").pop() || "./");
+  try { history.replaceState(null, "", picked ? `#${start ? `${start}>` : ""}${picked}` : location.pathname.split("/").pop() || "./"); } catch { /* not allowed in some embedded pages */ }
 }
 function select(id) {
   if (!picked) before = view;

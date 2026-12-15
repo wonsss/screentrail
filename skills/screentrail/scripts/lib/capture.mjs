@@ -58,6 +58,42 @@ function findInPage({ selector, text, pattern, avoid, scopes, scroll }) {
   }
 }
 
+/** Runs inside the page: what each part of the picture is, so a comment on the picture can name it. Never reads what someone typed. */
+export function namesInPage() {
+  const clean = (s) => (s ?? "").replace(/\s+/g, " ").trim();
+  const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
+  const FIELD = "input,select,textarea,[role=textbox],[contenteditable]:not([contenteditable=false])";
+  const kindOf = (el) => {
+    if (el.matches("input[type=submit],input[type=button]")) return "button";
+    if (el.matches(FIELD)) return "field";
+    if (el.matches("button,summary,[role=button],[role=tab],[role=menuitem]")) return "button";
+    if (el.matches("a[href],[role=link]")) return "link";
+    if (el.matches("h1,h2,h3,h4,h5,h6,[role=heading]")) return "heading";
+    if (el.matches("img[alt]")) return "image";
+    return ownText(el) ? "text" : null;
+  };
+  const found = new Map();
+  for (const el of document.body.querySelectorAll("*")) {
+    const kind = kindOf(el);
+    if (!kind || el.parentElement.closest(FIELD)) continue;
+    const r = el.getBoundingClientRect();
+    const x = Math.max(0, r.left), y = Math.max(0, r.top), w = Math.min(innerWidth, r.right) - x, h = Math.min(innerHeight, r.bottom) - y;
+    if (w < 4 || h < 4 || w * h > innerWidth * innerHeight * 0.6) continue;
+    // Something covered by a dialog is not in the picture.
+    const top = document.elementFromPoint(x + w / 2, y + h / 2);
+    if (!top || !(el.contains(top) || top.contains(el))) continue;
+    const label = el.getAttribute("aria-label") || el.getAttribute("alt");
+    const text = clean(kind === "field" ? label || el.labels?.[0]?.innerText || el.getAttribute("placeholder") || el.name : label || (el.matches("input") ? el.value : el.querySelector(FIELD) ? [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(" ") : el.innerText));
+    if (!text) continue;
+    const rect = [x / innerWidth, y / innerHeight, w / innerWidth, h / innerHeight].map((n) => Math.round(n * 10000) / 10000);
+    const key = rect.join();
+    if (!found.has(key)) found.set(key, [`${kind} ${text.length > 60 ? `${text.slice(0, 59)}…` : text}`, rect]);
+    if (found.size >= 300) break;
+  }
+  // Largest first, so the smallest part lies on top.
+  return [...found.values()].sort((a, b) => b[1][2] * b[1][3] - a[1][2] * a[1][3]);
+}
+
 /** The visible part of a menu, so its picture shows the menu and not the page behind it. */
 function boxInPage(selector) {
   const r = document.querySelector(selector)?.getBoundingClientRect();
@@ -165,6 +201,7 @@ export async function capture(p, map, only, log) {
             const box = s.kind && s.scope ? await page.run(boxInPage, s.scope) : null;
             const { page: _, ...clip } = box ?? {};
             save(s.id, await page.screenshot(box && clip));
+            const names = (await page.run(namesInPage)).map(([name, rect]) => [name, box ? within(box, rect) : rect]).filter((n) => n[1]);
             const hotspots = {};
             const missing = [];
             // Menus drawn on this screen's picture are looked up here too.
@@ -196,7 +233,7 @@ export async function capture(p, map, only, log) {
                   if (rect) hotspots[key] = { rect };
                 }
               }
-            recordShot(p, s.id, { url, status, hotspots });
+            recordShot(p, s.id, { url, status, hotspots, names });
             results.ok++;
             log(`  ✓ ${s.id}  ${url}  ${Object.keys(hotspots).length} button(s)${missing.length ? `, not found: ${missing.join(", ")}` : ""}`);
           } catch (error) {

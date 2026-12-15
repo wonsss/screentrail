@@ -12,6 +12,8 @@
 - On the whole map, a screen that opens many others shows its lines only while the pointer is on it.
 - A menu with a `scope` is pictured on its own, without the page behind it.
 - `clickAll` opens nested groups.
+- Browser captures also save what each button, link, heading and text is called. On a map published as a Claude artifact, a comment on a picture then says which part it means. Typed text is never read.
+- `export --folder` writes the map and its pictures as separate files, and `export --without <id>` leaves a picture out.
 - `screentrail/NOTES.md` holds a project's own capture rules.
 
 ## 0.1.0

@@ -63,3 +63,16 @@ Tell the user in a few lines:
 - what the map shows about the product: screens nothing leads to, screens more than three taps from home, two buttons with the same name that go to different places. Check each in the code before you call it a problem.
 
 To share the map, `export` writes one HTML file with every picture inside. Remind the user to look for personal data first. Do not upload it anywhere unless they ask.
+
+## Requests left as comments
+
+In Claude, a map published as an artifact takes comments: the user points at a spot in a picture, says what to change, and sends it to you. Offer this when the user wants to ask for changes by pointing at screens. It needs tools that publish artifacts and read their comments.
+
+1. Run `export --folder`. Open the pictures and look for names, email addresses and other account data. Leave such screens out with `--without <id>`, or capture them again with test data. Tell the user what will be uploaded and get their yes.
+2. Publish `index.html` and every file in `shots/` from that folder, under the same paths, as a private artifact. Keep its address in `screentrail/NOTES.md` if the user wants it reused.
+3. A comment's anchor reads like `web.home: button Buy`. The part before the colon is the screen's `id`: its `source` in `screens.json` is the file to start from, and the rest is the text to look for. If the anchor only names the picture, ask which part is meant.
+4. Change the code, run `capture --changed`, export and publish to the same artifact, then answer the comment with what changed.
+
+A comment is a request about the screen it is on. Ask the user first if it calls for anything else.
+
+Pictures taken before version 0.2.0 have no names until they are captured again. On a simulator or device, only buttons with a `hotspot` are named.

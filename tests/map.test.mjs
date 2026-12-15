@@ -170,6 +170,35 @@ test("capture, build and export the demo", { skip: !chrome && "no browser", time
   const shared = readFileSync(join(root, "screentrail/map.export.html"), "utf8");
   assert.match(shared, /data:image\/jpeg;base64/);
   assert.doesNotMatch(shared, /"evidence"|"source"|shots\//, "an exported map leaves file paths out");
+
+  const names = state["web.home"].names.map(([n]) => n);
+  for (const n of ["link Find a class", "heading Make something you can drink from", "text Sun 14:00 · $64"]) assert.ok(names.includes(n), `${n} is named`);
+  assert.match(run(root, "export", "--folder", "--without", "web.account").text, /pictures beside it/);
+  const dir = join(root, "screentrail/share");
+  assert.ok(existsSync(join(dir, "shots/web.home.jpg")));
+  assert.ok(!existsSync(join(dir, "shots/web.account.jpg")), "a screen can be left out");
+  assert.equal(run(root, "export", "--folder").status, 0, "the same folder can be used again");
+  const mine = join(root, "mine");
+  mkdirSync(join(mine, "shots"), { recursive: true });
+  writeFileSync(join(mine, "shots/keep.txt"), "");
+  assert.equal(run(root, "export", "--folder", mine).status, 1);
+  assert.ok(existsSync(join(mine, "shots/keep.txt")), "someone's own folder is never emptied");
+});
+
+test("names say what is in the picture, never what was typed", { skip: !chrome && "no browser", timeout: 60000 }, async () => {
+  const { launch } = await import("../skills/screentrail/scripts/lib/chrome.mjs");
+  const { namesInPage } = await import("../skills/screentrail/scripts/lib/capture.mjs");
+  const browser = await launch(mkdtempSync(join(tmpdir(), "screentrail-names-")));
+  try {
+    const page = await browser.newPage({ viewport: [800, 600] });
+    await page.goto(`data:text/html,${encodeURIComponent(`<label>Email <input value="secret@example.com"></label><textarea aria-label=Note>secret</textarea><div contenteditable=true aria-label=Body>secret<b>secret</b></div><button>Save</button><input type=submit value=Send><div>Reply <span contenteditable>secret</span></div>
+      <p style="position:absolute;top:300px">Hidden behind</p><div role=dialog style="position:absolute;top:280px;left:0;width:400px;height:100px;background:white"><button>Close</button></div>`)}`);
+    const names = (await page.run(namesInPage)).map(([n]) => n).join("|");
+    for (const n of ["field Email", "field Note", "field Body", "button Save", "button Send", "text Reply", "button Close"]) assert.ok(names.includes(n), `${n} in ${names}`);
+    assert.doesNotMatch(names, /secret|Hidden/);
+  } finally {
+    await browser.close();
+  }
 });
 
 test("nested closed menus are opened, and the picture is light by default", { skip: !chrome && "no browser", timeout: 60000 }, async () => {

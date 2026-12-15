@@ -43,6 +43,7 @@ You need Node 20+ and Chrome, Edge, Brave or Chromium. Screentrail has no npm de
 - **How do I get here?** Pick a screen and follow the fewest taps from home, step by step.
 - **App and web side by side.** If an app screen is really a web page inside the app, the two are paired.
 - **Updates that touch only what changed.** Change a component, and Screentrail finds the screens that import it and photographs just those. It also lists new screens, deleted files and screens nothing leads to.
+- **Point at what to change.** Publish the map as a private Claude artifact and comment on a picture. Your agent gets the screen, the button and the source file, not just an image.
 - **One file to send.** `export` makes a single HTML page that opens anywhere.
 
 <picture>
