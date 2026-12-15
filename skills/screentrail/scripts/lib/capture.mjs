@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launch } from "./chrome.mjs";
-import { UserError, loadState, recordShot } from "./map.mjs";
+import { compare } from "./compare.mjs";
+import { UserError, shotFile } from "./map.mjs";
+import { filesBehind, loadRecord, saveRecord } from "./records.mjs";
 import { isDynamic, routePattern } from "./routes.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -102,6 +104,25 @@ function boxInPage(selector) {
   const box = { x, y, width: Math.min(innerWidth, r.right) - x, height: Math.min(innerHeight, r.bottom) - y };
   return box.width > 8 && box.height > 8 ? { ...box, page: [innerWidth, innerHeight] } : null;
 }
+/** Runs inside the page: reads what the site remembers, or puts it back. Groups opened for a menu's picture must not stay open on the next screen. */
+export function storageInPage(before) {
+  try {
+    if (!before) return { ...localStorage };
+    localStorage.clear();
+    for (const [key, value] of Object.entries(before)) localStorage.setItem(key, value);
+  } catch {}
+  return null;
+}
+/** Runs inside the page: where the parts to leave out of the comparison are. */
+function rectsInPage(selectors) {
+  return selectors.flatMap((selector) =>
+    [...document.querySelectorAll(selector)].map((el) => {
+      const r = el.getBoundingClientRect();
+      const x = Math.max(0, r.left), y = Math.max(0, r.top);
+      return [x / innerWidth, y / innerHeight, (Math.min(innerWidth, r.right) - x) / innerWidth, (Math.min(innerHeight, r.bottom) - y) / innerHeight].map((n) => Math.round(n * 10000) / 10000);
+    }),
+  ).filter((r) => r[2] > 0 && r[3] > 0);
+}
 /** A position on the whole page, as a position on the menu's own picture. Null when it lies outside. */
 export function within({ x, y, width, height, page: [w, h] }, [rx, ry, rw, rh]) {
   const left = (rx * w - x) / width, top = (ry * h - y) / height, round = (n) => Math.round(n * 10000) / 10000;
@@ -133,7 +154,7 @@ export async function prepare(page, steps = []) {
 }
 
 const isDevice = (map, s) => s.platform === "app" && map.app?.capture !== "browser";
-const openable = (s) => !s.shotOf && (s.url || s.route?.startsWith("/") || s.webview);
+export const openable = (s) => !s.shotOf && (s.url || s.route?.startsWith("/") || s.webview);
 
 /** Parents first, so a detail screen's address is known from the list that links to it. */
 function inOrder(map, screens) {
@@ -156,25 +177,50 @@ function pick(map, only) {
   return map.screens.filter((s) => openable(s) && (!only.length || only.includes(s.id)));
 }
 
+/** `results.looks` says for each screen whether it looks "new", "changed", "words" (only its text differs) or "same". */
 export async function capture(p, map, only, log) {
   const chosen = pick(map, only);
-  const results = { ok: 0, failed: 0 };
+  const results = { ok: 0, failed: 0, looks: new Map() };
+  const files = filesBehind(p, map, chosen);
   const found = {};
-  const address = (s) => s.url ?? (s.route && !isDynamic(s.route) ? s.route : null) ?? found[s.id] ?? loadState(p)[s.id]?.url ?? null;
+  const address = (s) => s.url ?? (s.route && !isDynamic(s.route) ? s.route : null) ?? found[s.id] ?? loadRecord(p, s.id)?.url ?? null;
   const fail = (s, why) => {
     results.failed++;
     log(`  ✗ ${s.id}: ${why}`);
   };
   mkdirSync(p.shots, { recursive: true });
-  const save = (name, image, ext = "jpg") => {
-    rmSync(join(p.shots, `${name}.${ext === "jpg" ? "png" : "jpg"}`), { force: true });
-    writeFileSync(join(p.shots, `${name}.${ext}`), image);
+  /**
+   * Compares the new pictures of a screen with the old ones and writes what differs.
+   * A picture that looks the same is kept as it is, so it does not show up as a change in git.
+   */
+  const store = async (s, shots, info, page) => {
+    const old = loadRecord(p, s.id);
+    const found = [];
+    for (const { name, image, ext = "jpg", names, ignored = [] } of shots) {
+      const file = shotFile(p, name);
+      const result = !file || !old
+        ? { look: "new", where: [] }
+        : !page
+          ? { look: "changed", where: [] }
+          : await compare(page, { image: readFileSync(join(p.shots, file)), ext: file.slice(-3), names: name === s.id ? old.names : old.more?.[name] }, { image, ext, names }, name === s.id ? [...ignored, ...(old.ignored ?? [])] : ignored);
+      found.push(result);
+      if (result.look === "same") continue;
+      if (file) rmSync(join(p.shots, file));
+      writeFileSync(join(p.shots, `${name}.${ext}`), image);
+    }
+    const look = ["new", "changed", "words", "same"].find((l) => found.some((f) => f.look === l));
+    const where = [...new Set(found.filter((f) => f.look === look).flatMap((f) => f.where))].slice(0, 3);
+    saveRecord(p, s.id, { at: look === "same" ? old.at : new Date().toISOString(), ...info, files: files.get(s.id) });
+    results.ok++;
+    results.looks.set(s.id, { look, where });
+    return { new: "new picture", changed: `looks different${where.length ? `: ${where.join(", ")}` : ""}`, words: `only text differs: ${where.join(", ")}`, same: "looks the same" }[look];
   };
 
   const byBrowser = chosen.filter((s) => !isDevice(map, s));
   if (byBrowser.length) {
     const browser = await launch(p.root);
     try {
+      const blank = await browser.newPage({ viewport: [100, 100] });
       for (const platform of ["web", "app"]) {
         const list = inOrder(map, byBrowser.filter((s) => s.platform === platform));
         if (!list.length) continue;
@@ -196,12 +242,18 @@ export async function capture(p, map, only, log) {
             await sleep(settings.waitMs ?? 1200);
             // The Next.js development badge is not part of the product.
             await page.run("() => { document.head.append(Object.assign(document.createElement('style'), { textContent: 'nextjs-portal { display: none !important }' })) }");
+            const remembered = s.kind && s.before ? await page.run(storageInPage) : null;
             await prepare(page, s.before);
             if (status >= 400) throw new Error(`the server answered ${status} for ${url}`);
             const box = s.kind && s.scope ? await page.run(boxInPage, s.scope) : null;
             const { page: _, ...clip } = box ?? {};
-            save(s.id, await page.screenshot(box && clip));
-            const names = (await page.run(namesInPage)).map(([name, rect]) => [name, box ? within(box, rect) : rect]).filter((n) => n[1]);
+            const skip = (s.ignore ?? []).filter((i) => typeof i === "string");
+            const onBox = (rect) => (box ? within(box, rect) : rect);
+            const image = await page.screenshot(box && clip);
+            const names = (await page.run(namesInPage)).map(([name, rect]) => [name, onBox(rect)]).filter((n) => n[1]);
+            const ignored = [...(await page.run(rectsInPage, skip)).map(onBox).filter(Boolean), ...(s.ignore ?? []).filter(Array.isArray)];
+            const shots = [{ name: s.id, image, names, ignored }];
+            const more = {};
             const hotspots = {};
             const missing = [];
             // Menus drawn on this screen's picture are looked up here too.
@@ -225,7 +277,9 @@ export async function capture(p, map, only, log) {
                   hit = await page.run(findInPage, { ...ask, scroll: true });
                   await sleep(400);
                   const name = `${owner.id}--${link.to}`;
-                  save(name, await page.screenshot());
+                  const picture = await page.screenshot();
+                  more[name] = await page.run(namesInPage);
+                  if (!shots.some((x) => x.name === name)) shots.push({ name, image: picture, names: more[name], ignored: await page.run(rectsInPage, skip) });
                   if (hit?.rect) hotspots[key] = { rect: hit.rect, shot: name };
                   await page.run("() => scrollTo({ top: 0, behavior: 'instant' })");
                 } else {
@@ -233,9 +287,9 @@ export async function capture(p, map, only, log) {
                   if (rect) hotspots[key] = { rect };
                 }
               }
-            recordShot(p, s.id, { url, status, hotspots, names });
-            results.ok++;
-            log(`  ✓ ${s.id}  ${url}  ${Object.keys(hotspots).length} button(s)${missing.length ? `, not found: ${missing.join(", ")}` : ""}`);
+            if (remembered) await page.run(storageInPage, remembered);
+            const look = await store(s, shots, { url, status, hotspots, ignored: ignored.length ? ignored : undefined, names, more }, blank);
+            log(`  ✓ ${s.id}  ${url}  ${look}  ${Object.keys(hotspots).length} button(s)${missing.length ? `, not found: ${missing.join(", ")}` : ""}`);
           } catch (error) {
             fail(s, error.message);
           }
@@ -249,7 +303,19 @@ export async function capture(p, map, only, log) {
 
   const byDevice = chosen.filter((s) => isDevice(map, s));
   if (byDevice.length) {
-    const device = deviceFor(map.app ?? {});
+    let device;
+    try {
+      device = deviceFor(map.app ?? {});
+    } catch (error) {
+      if (!(error instanceof UserError) || byDevice.length === chosen.length) throw error;
+      // The web screens are done; say what is missing and finish.
+      results.failed += byDevice.length;
+      log(`app: ${byDevice.length} screen(s) not captured. ${error.message}`);
+      return results;
+    }
+    // Pictures from a device are compared in a browser too. Without one they all count as different.
+    const browser = await launch(p.root).catch(() => null);
+    const blank = await browser?.newPage({ viewport: [100, 100] }).catch(() => null);
     log(`app: ${byDevice.length} screen(s) on ${device.name}`);
     for (const s of byDevice) {
       const web = s.webview && map.screens.find((x) => x.id === s.webview);
@@ -268,14 +334,14 @@ export async function capture(p, map, only, log) {
         }
         device.open(url);
         await sleep(map.app?.waitMs ?? (s.webview ? 8000 : 4000));
-        save(s.id, device.screenshot(), device.ext);
-        recordShot(p, s.id, { url });
-        results.ok++;
-        log(`  ✓ ${s.id}  ${url}`);
+        // The clock at the top changes by itself.
+        const ignored = [[0, 0, 1, 0.06], ...(s.ignore ?? []).filter(Array.isArray)];
+        log(`  ✓ ${s.id}  ${url}  ${await store(s, [{ name: s.id, image: device.screenshot(), ext: device.ext, ignored }], { url }, blank)}`);
       } catch (error) {
         fail(s, String(error.stderr?.length ? error.stderr : error.message).trim().split("\n").slice(0, 3).join(" "));
       }
     }
+    await browser?.close();
   }
   return results;
 }

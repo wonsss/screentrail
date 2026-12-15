@@ -141,14 +141,18 @@ const LINK = [
   /\b(?:push|replace|navigate|redirect|permanentRedirect|goto|navigateTo|prefetch|openURL)\(\s*["'`]([^"'`\s]+)["'`]/g,
 ];
 const IMPORT = /(?:from\s*|import\s*\(?\s*|require\(\s*)["']([^"']+)["']/g;
+const ASSET = /["'`(]([^"'`()\s]+\.(?:css|scss|sass|less|json|svg|png|jpe?g|webp|avif|gif))(?=["'`)?#])/g;
+const STYLE = /\.(css|scss|sass|less)$/;
+/** Files where an app without route files usually loads its global styles. */
+const ENTRY = /^(src\/|app\/)?(main|index|App|root|_app|entry\.client)\.(tsx|jsx|ts|js|vue|html)$|^(src\/)?pages\/_app\.(tsx|jsx|js)$/;
 
 function reader(root, files, pkgs = []) {
   const set = new Set(files);
   const cache = new Map();
   const named = pkgs.filter((p) => p.name);
-  const resolveImport = (from, spec, pkgDir) => {
+  const basesFor = (from, spec, pkgDir) => {
     const pkg = named.find((p) => spec === p.name || spec.startsWith(p.name + "/"));
-    const bases = spec.startsWith(".")
+    return spec.startsWith(".")
       ? [posix.join(posix.dirname(from), spec)]
       : /^[@~]\//.test(spec)
         ? ["", "src", "app"].map((d) => posix.join(pkgDir, d, spec.slice(2)))
@@ -157,7 +161,9 @@ function reader(root, files, pkgs = []) {
           : pkg
             ? ["src", ""].map((d) => posix.join(pkg.dir, d, spec.slice(pkg.name.length + 1)))
             : [];
-    for (const base of bases)
+  };
+  const resolveImport = (from, spec, pkgDir) => {
+    for (const base of basesFor(from, spec, pkgDir))
       for (const end of ["", ".tsx", ".ts", ".jsx", ".js", ".vue", ".svelte", ".astro", "/index.tsx", "/index.ts", "/index.jsx", "/index.js"]) {
         if (set.has(base + end) && CODE.test(base + end)) return base + end;
         // TypeScript ESM writes "./x.js" for x.ts
@@ -166,7 +172,13 @@ function reader(root, files, pkgs = []) {
       }
     return null;
   };
-  return (f, pkgDir) => {
+  /** Styles, pictures and text files a file names: imports, url(…), <link href>, and "/logo.svg" in a public folder. */
+  const assets = (f, pkgDir) =>
+    [...read(join(root, f)).matchAll(ASSET)].flatMap(([, spec]) => {
+      const bases = spec.startsWith("/") ? ["public", "static", ""].map((d) => posix.join(pkgDir, d, spec.slice(1))) : [...basesFor(f, spec, pkgDir), posix.join(posix.dirname(f), spec)];
+      return bases.find((b) => set.has(b)) ?? [];
+    });
+  const look = (f, pkgDir) => {
     if (cache.has(f)) return cache.get(f);
     const text = read(join(root, f));
     const links = LINK.flatMap((re) => [...text.matchAll(re)].map((m) => m[1]));
@@ -176,6 +188,7 @@ function reader(root, files, pkgs = []) {
     cache.set(f, info);
     return info;
   };
+  return Object.assign(look, { assets });
 }
 
 /** "/bills/${bill.id}?tab=1" → "/bills/:x" */
@@ -234,7 +247,7 @@ function packages(root, files) {
 }
 const LAYOUT = /(^|\/)(_?layout|\+layout)\.(tsx|jsx|ts|js|svelte)$/;
 
-/** For each screen file: every file it is built from, through imports and the layouts around it. */
+/** For each screen file: every file it is built from, through imports, styles, pictures and the layouts around it. */
 export function dependencies(root, sources) {
   const files = listFiles(root);
   const pkgs = packages(root, files);
@@ -245,7 +258,12 @@ export function dependencies(root, sources) {
   for (const source of new Set(sources)) {
     const pkgDir = pkgs.find((p) => !p.dir || source.startsWith(p.dir + "/"))?.dir ?? "";
     const seen = new Set([source, ...layouts.filter((l) => source.startsWith(posix.dirname(l) + "/"))]);
-    for (const f of seen) if (CODE.test(f)) for (const i of info(f, pkgs.find((p) => !p.dir || f.startsWith(p.dir + "/"))?.dir ?? pkgDir).imports) seen.add(i);
+    const home = (f) => pkgs.find((p) => !p.dir || f.startsWith(p.dir + "/"))?.dir ?? pkgDir;
+    for (const f of files) if (ENTRY.test(pkgDir ? (f.startsWith(pkgDir + "/") ? f.slice(pkgDir.length + 1) : "") : f)) for (const a of info.assets(f, pkgDir)) if (STYLE.test(a)) seen.add(a);
+    for (const f of seen) {
+      if (CODE.test(f)) for (const i of info(f, home(f)).imports) seen.add(i);
+      if (CODE.test(f) || STYLE.test(f)) for (const a of info.assets(f, home(f))) if (!a.endsWith("package.json")) seen.add(a);
+    }
     out.set(source, seen);
   }
   return out;

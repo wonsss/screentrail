@@ -8,7 +8,7 @@ description: Makes and updates a map of a web or mobile app's real screens - a s
 You make `screentrail/` in the user's project:
 
 - `screens.json`: the screens and the links between them. You write this; it is committed.
-- `shots/` and `index.html`: pictures and the page people open. Generated; git ignores them.
+- `shots/` and `index.html`: pictures with a small record of each, and the page people open. Generated; git ignores them unless the project shares its pictures.
 
 Run every command from the project root. `SKILL` below is the folder that holds this file.
 
@@ -44,15 +44,24 @@ If `screentrail/screens.json` exists, go to **Update**. Otherwise start here.
 
 ## Update
 
-1. Run `check`. It follows imports from each screen's file, so it knows which pictures a code change affects, and lists new screens, deleted files and screens nothing leads to.
+1. Run `check`. It knows which files each picture was made from, through imports, styles and images, so it lists the pictures a code change affects, and also new screens, deleted files and screens nothing leads to.
 2. Change `screens.json` by hand for those items only. `scan --json` prints what the code says now. Do not redraft the map: that would lose its names and links.
-3. Run `capture --changed`. It photographs only the affected screens and those without a picture.
-4. "Shared components changed" names files that many screens use, such as a button or a layout. Read the diff. If the change is visible, capture a few screens that show it by id; if it is not (a type, a log line), leave them.
-5. Look at the new pictures, then run `check` and `open`.
+3. Run `capture --changed`. It photographs the affected screens and those without a picture. When a file that many screens use has changed, it tries two of them first and captures the rest only if those look different.
+4. Read what it says about each screen. It compares every new picture with the last one:
+   - **Looks different**: open the picture and check that the change is the one intended. Say so if a screen changed that nobody meant to change.
+   - **Only text differs**: new data, or new words in the code. The named parts tell you which.
+   - **Looks the same**: the old picture is kept.
+5. Run `check` and `open`. If `check` still lists a shared file, the screens tried showed only new text, which proves nothing. Read the diff: if the change is visible, capture the screens that show it by id; if not, leave it.
 
-`check` cannot see changes that are not imported code: global CSS, images, and data from a server. Capture the affected screens by id.
+`check` cannot see changes that come from a server or a package update. To look for those, run plain `capture`: it goes through every screen and names only the ones that differ. It takes time but hardly any tokens.
+
+If a part of a screen is always different (a clock, a feed, an ad), add it to that screen's `ignore`.
 
 If you learn something about capturing this project that the next person needs (test data, an order of steps, a dialog to dismiss), write it in `screentrail/NOTES.md`.
+
+## Pictures on several computers
+
+Pictures stay out of git, so a fresh clone starts by capturing every screen; names and links are kept. A team with a private repository can run `share-shots` to commit them. Do this only when the user asks. Before the first commit, open every picture, name the ones with account data to the user, and let them decide. Capture on the same kind of computer: fonts differ between systems, and then every picture looks different. `share-shots --off` goes back.
 
 ## Report
 
@@ -75,4 +84,4 @@ In Claude, a map published as an artifact takes comments: the user points at a s
 
 A comment is a request about the screen it is on. Ask the user first if it calls for anything else.
 
-Pictures taken before version 0.2.0 have no names until they are captured again. On a simulator or device, only buttons with a `hotspot` are named.
+Pictures taken with 0.1.0 have no names until they are captured again. On a simulator or device, only buttons with a `hotspot` are named.

@@ -42,7 +42,7 @@ You need Node 20+ and Chrome, Edge, Brave or Chromium. Screentrail has no npm de
 - **The button, not only the line.** Every way out of a screen is numbered on its picture.
 - **How do I get here?** Pick a screen and follow the fewest taps from home, step by step.
 - **App and web side by side.** If an app screen is really a web page inside the app, the two are paired.
-- **Updates that touch only what changed.** Change a component, and Screentrail finds the screens that import it and photographs just those. It also lists new screens, deleted files and screens nothing leads to.
+- **Updates that touch only what changed.** Change a component, a style or an image, and Screentrail photographs the screens that use it, then tells you which ones really look different. It also lists new screens, deleted files and screens nothing leads to.
 - **Point at what to change.** Comment on a button in a picture, and Claude knows which screen and which button you mean. [How it works](#ask-for-changes-on-the-picture)
 - **One file to send.** `export` makes a single HTML page that opens anywhere.
 
@@ -79,7 +79,21 @@ It shows what people see, not how the code is built. For subsystems, files and A
 3. **Capture.** Each screen is opened and photographed. In a browser, buttons are located by the address they lead to, and the visible buttons, links, headings and text are saved by name. Text typed into a field is not saved as a name.
 4. **Build.** Everything becomes one HTML page.
 
-`screens.json` is committed, so changes to your app's navigation show up in review. Pictures are ignored by git, because they can show personal data.
+`screens.json` is committed, so changes to your app's navigation show up in review. Pictures are ignored by git, because they can show personal data. On another computer they are captured again.
+
+### How updates work
+
+Beside each picture, Screentrail records the files it was made from and a short code of their content. An update goes like this:
+
+1. Screens whose files changed are captured again. The rest are left alone.
+2. If a file used by many screens changed, such as a button or the global styles, two of them are tried first. The others follow only if those look different.
+3. Each new picture is compared with the last one and reported as *looks different*, *only text differs* or *the same*. The map is then rebuilt from what is saved.
+
+Changes that come from a server or a package do not touch your files. A plain `capture` goes through every screen and names the ones that differ. Parts that always change, such as a clock, can be listed under `ignore`.
+
+### Sharing pictures in a team
+
+In a private repository, `share-shots` lets you commit the pictures, so a colleague continues from yours and sees visual changes in review. Look through them first: a picture stays in git history even after it is deleted. Capture on the same operating system, because fonts differ between systems.
 
 ### Screens it finds by itself
 

@@ -1,6 +1,5 @@
 // Reading and writing a project's screentrail/ folder.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -17,7 +16,7 @@ export function project(root = process.cwd()) {
   };
 }
 
-const readJson = (file) => {
+export const readJson = (file) => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
@@ -38,17 +37,15 @@ export function saveMap(p, map) {
   mkdirSync(p.dir, { recursive: true });
   writeFileSync(p.mapFile, JSON.stringify(map, null, 2) + "\n");
   // Screenshots can show personal data, so they stay out of git unless the user decides otherwise.
-  const ignore = join(p.dir, ".gitignore");
-  if (!existsSync(ignore)) writeFileSync(ignore, "shots/\nindex.html\n*.export.html\n");
+  if (!existsSync(ignoreFile(p))) writeFileSync(ignoreFile(p), "shots/\nindex.html\n*.export.html\n");
 }
 
-export const loadState = (p) => (existsSync(p.stateFile) ? readJson(p.stateFile) : {});
-
-export function recordShot(p, id, info) {
-  mkdirSync(p.shots, { recursive: true });
-  const state = loadState(p);
-  state[id] = { ...info, commit: headCommit(p.root), edited: editedFiles(p.root), at: new Date().toISOString() };
-  writeFileSync(p.stateFile, JSON.stringify(state, null, 2) + "\n");
+const ignoreFile = (p) => join(p.dir, ".gitignore");
+/** Whether pictures are committed is decided by one line in screentrail/.gitignore. */
+export function keepShotsInGit(p, keep) {
+  const lines = existsSync(ignoreFile(p)) ? readFileSync(ignoreFile(p), "utf8").split(/\r?\n/).filter(Boolean) : [];
+  const rest = lines.filter((l) => !/^\/?shots\/?$/.test(l.trim()));
+  writeFileSync(ignoreFile(p), [...(keep ? [] : ["shots/"]), ...rest].join("\n") + "\n");
 }
 
 export function git(root, ...args) {
@@ -62,31 +59,6 @@ export function git(root, ...args) {
     return null;
   }
 }
-const headCommit = (root) => git(root, "rev-parse", "HEAD")?.trim() ?? null;
-
-const list = (text) => (text ?? "").split("\0").filter(Boolean);
-const fingerprint = (root, file) => {
-  try {
-    return createHash("sha1").update(readFileSync(join(root, file))).digest("hex").slice(0, 12);
-  } catch {
-    return null;
-  }
-};
-
-/** Files that differ from the last commit right now, so a picture of unfinished work does not look old once it is committed. */
-function editedFiles(root) {
-  const files = [...list(git(root, "diff", "--relative", "--name-only", "-z", "HEAD")), ...list(git(root, "ls-files", "-o", "--exclude-standard", "-z"))];
-  return Object.fromEntries(files.map((f) => [f, fingerprint(root, f)]));
-}
-
-/** Files whose content is not what it was when a picture was taken, or null when that commit no longer exists. */
-export function changedSince(root, { commit, edited = {} }, cache = new Map()) {
-  if (!cache.has(commit)) cache.set(commit, git(root, "diff", "--relative", "--name-only", "-z", commit));
-  const diff = cache.get(commit);
-  if (diff === null) return null;
-  return new Set([...list(diff), ...Object.keys(edited)].filter((f) => !(f in edited) || edited[f] !== fingerprint(root, f)));
-}
-
 /** Path of a screenshot, whichever format it was saved in. */
 export function shotFile(p, name) {
   for (const ext of ["jpg", "png"])
@@ -111,6 +83,8 @@ export function imageSize(file) {
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+const isRect = (r) => Array.isArray(r) && r.length === 4 && r.every((v) => v >= 0 && v <= 1);
+
 /** Mistakes that make the map wrong. Returns human-readable lines. */
 export function validate(map) {
   const out = [];
@@ -125,6 +99,7 @@ export function validate(map) {
   for (const s of map.screens) {
     if (s.webview && byId.get(s.webview)?.platform !== "web")
       out.push(`${s.id}: webview points at ${s.webview}, which is not a web screen on the map`);
+    if (s.ignore && !(Array.isArray(s.ignore) && s.ignore.every((i) => typeof i === "string" || isRect(i)))) out.push(`${s.id}: ignore must be a list of CSS selectors or [x, y, width, height] between 0 and 1`);
     if (s.shotOf && !byId.has(s.shotOf)) out.push(`${s.id}: shotOf points at missing ${s.shotOf}`);
   }
   const seen = new Set();
@@ -134,7 +109,7 @@ export function validate(map) {
     const key = `${name} ${l.via ?? ""}`;
     if (seen.has(key)) out.push(`the same link is listed twice: ${name} (${l.via ?? "no via"})`);
     seen.add(key);
-    if (l.hotspot && !(Array.isArray(l.hotspot) && l.hotspot.length === 4 && l.hotspot.every((v) => v >= 0 && v <= 1)))
+    if (l.hotspot && !isRect(l.hotspot))
       out.push(`${name}: hotspot must be [x, y, width, height] between 0 and 1`);
   }
   for (const [platform, id] of Object.entries(map.start ?? {}))

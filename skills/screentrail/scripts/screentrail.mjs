@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { build } from "./lib/build.mjs";
-import { capture } from "./lib/capture.mjs";
-import { check, outdated } from "./lib/check.mjs";
+import { capture, openable } from "./lib/capture.mjs";
+import { check, conclude, isVisible, outdated, samples, settle } from "./lib/check.mjs";
 import { openForLogin, profileDir } from "./lib/chrome.mjs";
-import { UserError, loadMap, project, saveMap, shotFile } from "./lib/map.mjs";
+import { UserError, git, keepShotsInGit, loadMap, project, saveMap, shotFile } from "./lib/map.mjs";
+import { migrate } from "./lib/records.mjs";
 import { isDynamic, scan } from "./lib/routes.mjs";
 
 const HELP = `screentrail: a map of your app's real screens and the buttons between them
@@ -15,13 +16,16 @@ const HELP = `screentrail: a map of your app's real screens and the buttons betw
   login                     open a browser window to sign in; later captures reuse that session
   logout                    delete that session
   capture [id…]             photograph all screens, or only these
-  capture --changed         only screens whose code changed, or that have no picture
+  capture --changed         only screens whose code changed, or that have no picture;
+                            a shared file is tried on a few screens first
   check                     list mistakes, new screens and out-of-date pictures
   build                     write screentrail/index.html
   open                      build, then open it
   export [file]             one HTML file with the pictures inside, to send to someone
   export --folder [dir]     the same as a folder, for hosts that take several files
   export --without <id>     leave this screen's picture out (repeatable)
+
+  share-shots [--off]       keep the pictures in git too, for teams in a private repository
 
   --root <dir>              the project folder (default: the current one)
   --only <dir>              with scan: only this folder, such as apps/web (repeatable)`;
@@ -46,6 +50,13 @@ const p = project(root);
 const [command, ...rest] = args;
 const log = (...x) => console.log(...x);
 const list = (title, items) => items.length && log(`\n${title} (${items.length})\n  ${items.join("\n  ")}`);
+
+/** The map, with records from older versions brought up to date. */
+const ready = () => {
+  const map = loadMap(p);
+  migrate(p, map);
+  return map;
+};
 
 const commands = {
   scan() {
@@ -90,23 +101,45 @@ const commands = {
     log("Session deleted.");
   },
   async capture() {
-    const map = loadMap(p);
+    const map = ready();
     const ids = rest.filter((x) => x !== "--changed");
-    if (ids.length < rest.length) {
-      const old = new Set(outdated(p, map).changed.map((x) => x.id));
-      ids.push(...map.screens.filter((s) => old.has(s.id) || (!s.kind && !s.shotOf && !shotFile(p, s.id))).map((s) => s.id));
+    const onlyChanged = ids.length < rest.length;
+    const old = onlyChanged ? outdated(p, map) : { changed: [], shared: [] };
+    let tried = [];
+    if (onlyChanged) {
+      const own = new Set(old.changed.map((x) => x.id));
+      ids.push(...map.screens.filter((s) => own.has(s.id) || (!s.kind && openable(s) && !shotFile(p, s.id))).map((s) => s.id));
+      tried = samples(map, old).filter((id) => !ids.includes(id));
+      ids.push(...tried);
       if (!ids.length) return log("Every picture is up to date.");
+      if (tried.length) log(`${old.shared.filter((x) => isVisible(x.file)).length} shared file(s) changed. Trying ${tried.length} screen(s) that use them: ${tried.join(", ")}`);
     }
-    const { ok, failed } = await capture(p, map, ids, log);
-    log(`${ok} captured, ${failed} failed`);
-    if (failed) process.exitCode = 1;
+    const { looks, ...count } = await capture(p, map, ids, log);
+    if (tried.length) {
+      const { spread, settled } = conclude(map, old.shared, tried, looks);
+      settle(p, settled);
+      const held = new Set(settled.flatMap((x) => x.ids).filter((id) => !looks.has(id)));
+      if (held.size) log(`\nThe shared change cannot be seen, so ${held.size} more picture(s) still hold.`);
+      if (spread.length) {
+        log(`\nA shared change can be seen. Capturing the other ${spread.length} screen(s) that use it.`);
+        const more = await capture(p, map, spread, log);
+        count.ok += more.ok;
+        count.failed += more.failed;
+        for (const [id, look] of more.looks) looks.set(id, look);
+      }
+    }
+    const all = (look) => [...looks].filter(([, x]) => x.look === look).map(([id, x]) => `${id}${x.where.length ? `  (${x.where.join(", ")})` : ""}`);
+    list("Looks different", all("changed"));
+    list("Only text differs: new data, or new words in the code", all("words"));
+    log(`\n${count.ok} captured, ${count.failed} failed, ${all("same").length} look the same`);
+    if (count.failed) process.exitCode = 1;
   },
   check() {
-    const r = check(p, loadMap(p));
+    const r = check(p, ready());
     list("Fix", r.errors);
     list("In the code but not on the map", r.unmapped);
     list('Pictures older than the code: run "capture --changed"', r.changed);
-    list("Shared components changed: capture screens where it shows", r.shared);
+    list('Shared files changed: "capture --changed" tries a few of the screens', r.shared);
     if (r.logic) log(`\nShared files without markup also changed: ${r.logic}`);
     list("No picture yet", r.uncaptured);
     list("Check the button position: the picture is newer", r.moved);
@@ -115,7 +148,7 @@ const commands = {
     if (r.errors.length) process.exitCode = 1;
   },
   build() {
-    const r = build(p, loadMap(p));
+    const r = build(p, ready());
     log(`${r.file}\n${r.screens} screens (${r.pictures} with pictures), ${r.links} links (${r.buttons} with a button position)`);
     return r;
   },
@@ -124,11 +157,25 @@ const commands = {
     const [cmd, ...a] = { darwin: ["open"], win32: ["cmd", "/c", "start", ""] }[process.platform] ?? ["xdg-open"];
     spawn(cmd, [...a, file], { stdio: "ignore", detached: true }).on("error", () => log("Open that file in a browser.")).unref();
   },
+  "share-shots"() {
+    loadMap(p);
+    const off = rest.includes("--off");
+    keepShotsInGit(p, !off);
+    const folder = relative(p.root, p.shots);
+    if (off) {
+      log("Pictures stay out of git from now on.");
+      if (git(p.root, "ls-files", "--", folder)) log(`Some are in git already. To stop tracking them: git rm -r --cached ${folder}\nOlder commits still contain them.`);
+      return;
+    }
+    log(`Pictures in ${folder} can be committed now. Nothing was added yet.
+Before you commit, open them and look for names, email addresses and other account data.
+A picture stays in the history even after it is deleted, so do this only in a private repository.`);
+  },
   export() {
     const dir = folder && resolve(rest[0] ?? join(p.dir, "share"));
     if (dir) mkdirSync(dir, { recursive: true });
     const file = dir ? join(dir, "index.html") : rest[0] ? resolve(rest[0]) : join(p.dir, "map.export.html");
-    const r = build(p, loadMap(p), { share: dir ? "copy" : "inline", without, file });
+    const r = build(p, ready(), { share: dir ? "copy" : "inline", without, file });
     log(`${r.file} (${(r.bytes / 1e6).toFixed(1)} MB${dir ? ", pictures beside it" : ""})\nIt contains every screenshot. Look through it for personal data before you share it.`);
   },
 };

@@ -2,7 +2,8 @@
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { UserError, depths, imageSize, loadState, shotFile, startOf, validate } from "./map.mjs";
+import { UserError, depths, imageSize, shotFile, startOf, validate } from "./map.mjs";
+import { loadState } from "./records.mjs";
 
 const TEMPLATE = fileURLToPath(new URL("../viewer.html", import.meta.url));
 
@@ -10,6 +11,8 @@ export function build(p, map, { share = null, without = [], file = join(p.dir, "
   const problems = validate(map);
   if (problems.length) throw new UserError(`screens.json has problems:\n  ${problems.join("\n  ")}`);
   const state = loadState(p);
+  // A button further down has its own picture, noted in the record of its screen.
+  const namesOn = (name) => state[name]?.names ?? state[name.split("--")[0]]?.more?.[name];
   const pictures = {};
   const unknown = without.filter((id) => !map.screens.some((s) => s.id === id));
   if (unknown.length) throw new UserError(`Not on the map: ${unknown.join(", ")}`);
@@ -31,7 +34,7 @@ export function build(p, map, { share = null, without = [], file = join(p.dir, "
       const size = imageSize(path) ?? [1280, 800];
       if (share === "copy") copyFileSync(path, join(dirname(file), "shots", found));
       const src = share === "inline" ? `data:image/${found.endsWith("png") ? "png" : "jpeg"};base64,${readFileSync(path).toString("base64")}` : `shots/${encodeURIComponent(found)}`;
-      pictures[name] = { src, ratio: Math.round((size[0] / size[1]) * 10000) / 10000, names: state[name]?.names };
+      pictures[name] = { src, ratio: Math.round((size[0] / size[1]) * 10000) / 10000, names: namesOn(name) };
     }
     return name;
   };
@@ -71,7 +74,7 @@ export function build(p, map, { share = null, without = [], file = join(p.dir, "
   // Simulator pictures come without names, but the buttons on the map are known.
   for (const l of links) {
     const name = l.hotspot && (l.hotspot.shot ?? screens.find((s) => s.id === l.from).shot);
-    if (name && !state[name]?.names) (pictures[name].names ??= []).push([`button ${l.via || map.screens.find((s) => s.id === l.to).title}`, l.hotspot.rect]);
+    if (name && !namesOn(name)) (pictures[name].names ??= []).push([`button ${l.via || map.screens.find((s) => s.id === l.to).title}`, l.hotspot.rect]);
   }
   const data = { title: map.title ?? "Screen map", lang: map.lang ?? "en", start, screens, links, pictures };
   const html = readFileSync(TEMPLATE, "utf8").replace("__DATA__", () => JSON.stringify(data).replace(/</g, "\\u003c"));

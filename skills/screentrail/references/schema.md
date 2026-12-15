@@ -31,6 +31,7 @@
 | `note` | One sentence shown beside the screen |
 | `before` | Steps to run before the picture: `{"click": "css"}`, `{"clickText": "Accept"}`, `{"clickAll": "css"}` (repeats until nothing matches, for nested closed menus), `{"wait": 1000}` |
 | `scope` | CSS selector: look for this screen's links only inside it. A `menu` with a scope is pictured on its own, without the page behind it |
+| `ignore` | Parts that always differ, left out when a new picture is compared with the last: CSS selectors (`".clock"`) or `[x, y, width, height]` from 0 to 1. On a simulator or device only the second kind works; the status bar is always left out. |
 | `viewport` | `[width, height]` for this screen only |
 | `origin` | When this screen runs at another address than the rest |
 | `col` | Column on the map. Normally left out: the number of taps from the start decides it. |

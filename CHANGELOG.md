@@ -2,9 +2,11 @@
 
 ## 0.2.0
 
-- `check` follows imports, so it knows which screens a changed component affects. Files used by many screens are named once.
-- `capture --changed` photographs only those screens.
-- Pictures taken before a commit stay current after it.
+- `check` knows which files each picture was made from: imports, layouts, styles and images. It compares their content, so it works without git and after history is rewritten.
+- `capture --changed` photographs only the affected screens. When a file used by many screens changes, it tries two of them first and goes on only if they look different.
+- Every new picture is compared with the last one: looks different, only text differs, or the same. Pictures that look the same are kept. `ignore` leaves out parts that always change.
+- Plain `capture` goes through all screens and names the ones that differ, which also finds changes that come from data or packages.
+- `share-shots` lets a team keep pictures in a private repository, with one record per screen. Older `state.json` files are converted.
 - `app.webviewUrl` opens web pages through an app's general web view screen.
 - Browser captures use light mode unless `colorScheme` says otherwise, whatever the computer is set to.
 - Calmer map: neutral lines and cards, with one accent colour kept for the buttons to press.
