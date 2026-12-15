@@ -141,8 +141,8 @@ export async function launch(root) {
         if (exceptionDetails) throw new Error(exceptionDetails.exception?.description?.split("\n")[0] ?? exceptionDetails.text);
         return result.value;
       },
-      async screenshot() {
-        const { data } = await call("Page.captureScreenshot", { format: "jpeg", quality: 80 });
+      async screenshot(clip) {
+        const { data } = await call("Page.captureScreenshot", { format: "jpeg", quality: 80, ...(clip && { clip: { ...clip, scale: 2 } }) });
         return Buffer.from(data, "base64");
       },
     };

@@ -190,6 +190,13 @@ test("nested closed menus are opened, and the picture is light by default", { sk
   }
 });
 
+test("a position on the page becomes a position on the menu's own picture", async () => {
+  const { within } = await import("../skills/screentrail/scripts/lib/capture.mjs");
+  const box = { x: 0, y: 100, width: 200, height: 400, page: [1000, 500] };
+  assert.deepEqual(within(box, [0.1, 0.4, 0.05, 0.1]), [0.5, 0.25, 0.25, 0.125]);
+  assert.equal(within(box, [0.5, 0.4, 0.05, 0.1]), null);
+});
+
 test("a button further down gets its own picture, and failures are counted", { skip: !chrome && "no browser", timeout: 60000 }, async () => {
   const root = copy();
   edit(root, (m) => {

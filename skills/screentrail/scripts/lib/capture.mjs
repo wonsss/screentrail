@@ -58,6 +58,21 @@ function findInPage({ selector, text, pattern, avoid, scopes, scroll }) {
   }
 }
 
+/** The visible part of a menu, so its picture shows the menu and not the page behind it. */
+function boxInPage(selector) {
+  const r = document.querySelector(selector)?.getBoundingClientRect();
+  if (!r) return null;
+  const x = Math.max(0, r.left), y = Math.max(0, r.top);
+  const box = { x, y, width: Math.min(innerWidth, r.right) - x, height: Math.min(innerHeight, r.bottom) - y };
+  return box.width > 8 && box.height > 8 ? { ...box, page: [innerWidth, innerHeight] } : null;
+}
+/** A position on the whole page, as a position on the menu's own picture. Null when it lies outside. */
+export function within({ x, y, width, height, page: [w, h] }, [rx, ry, rw, rh]) {
+  const left = (rx * w - x) / width, top = (ry * h - y) / height, round = (n) => Math.round(n * 10000) / 10000;
+  if (left < -0.01 || top < -0.01 || left >= 1 || top >= 1) return null;
+  return [Math.max(0, left), Math.max(0, top), Math.min(1 - left, (rw * w) / width), Math.min(1 - top, (rh * h) / height)].map(round);
+}
+
 function clickInPage({ selector, text, all }) {
   const clean = (s) => (s ?? "").replace(/\s+/g, " ").trim();
   const found = [...document.querySelectorAll(selector ?? "a,button,[role=button],[role=tab],summary")].filter(
@@ -147,7 +162,9 @@ export async function capture(p, map, only, log) {
             await page.run("() => { document.head.append(Object.assign(document.createElement('style'), { textContent: 'nextjs-portal { display: none !important }' })) }");
             await prepare(page, s.before);
             if (status >= 400) throw new Error(`the server answered ${status} for ${url}`);
-            save(s.id, await page.screenshot());
+            const box = s.kind && s.scope ? await page.run(boxInPage, s.scope) : null;
+            const { page: _, ...clip } = box ?? {};
+            save(s.id, await page.screenshot(box && clip));
             const hotspots = {};
             const missing = [];
             // Menus drawn on this screen's picture are looked up here too.
@@ -174,7 +191,10 @@ export async function capture(p, map, only, log) {
                   save(name, await page.screenshot());
                   if (hit?.rect) hotspots[key] = { rect: hit.rect, shot: name };
                   await page.run("() => scrollTo({ top: 0, behavior: 'instant' })");
-                } else hotspots[key] = { rect: hit.rect };
+                } else {
+                  const rect = box && owner === s ? within(box, hit.rect) : hit.rect;
+                  if (rect) hotspots[key] = { rect };
+                }
               }
             recordShot(p, s.id, { url, status, hotspots });
             results.ok++;

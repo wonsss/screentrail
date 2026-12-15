@@ -8,6 +8,9 @@
 - `app.webviewUrl` opens web pages through an app's general web view screen.
 - Browser captures use light mode unless `colorScheme` says otherwise, whatever the computer is set to.
 - Calmer map: neutral lines and cards, with one accent colour kept for the buttons to press.
+- Selecting a screen now lays its neighbours out around it: ways in on the left, ways out on the right. No line crosses a card, and past five screens numbers pair each button with its card instead of lines.
+- On the whole map, a screen that opens many others shows its lines only while the pointer is on it.
+- A menu with a `scope` is pictured on its own, without the page behind it.
 - `clickAll` opens nested groups.
 - `screentrail/NOTES.md` holds a project's own capture rules.
 

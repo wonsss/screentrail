@@ -30,7 +30,7 @@
 | `shotOf` | For a menu: the screen whose picture shows it |
 | `note` | One sentence shown beside the screen |
 | `before` | Steps to run before the picture: `{"click": "css"}`, `{"clickText": "Accept"}`, `{"clickAll": "css"}` (repeats until nothing matches, for nested closed menus), `{"wait": 1000}` |
-| `scope` | CSS selector: look for this screen's links only inside it |
+| `scope` | CSS selector: look for this screen's links only inside it. A `menu` with a scope is pictured on its own, without the page behind it |
 | `viewport` | `[width, height]` for this screen only |
 | `origin` | When this screen runs at another address than the rest |
 | `col` | Column on the map. Normally left out: the number of taps from the start decides it. |

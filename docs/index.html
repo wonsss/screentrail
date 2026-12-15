@@ -38,22 +38,26 @@
   #world svg { position: absolute; overflow: visible; width: 1px; height: 1px; pointer-events: none; }
   #over { z-index: 2; }
   .name { position: absolute; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--dim); white-space: nowrap; }
-  .card { position: absolute; display: flex; flex-direction: column; padding: 0; background: var(--card); border-radius: 12px; text-align: left; box-shadow: 0 1px 2px #0000001f; transition: opacity .15s; }
+  .card { position: absolute; display: flex; flex-direction: column; padding: 0; background: var(--card); border-radius: 12px; text-align: left; box-shadow: 0 1px 2px #0000001f; }
   .card:hover { background: var(--card); box-shadow: 0 4px 16px #0000002e; }
+  .card > * { flex: none; }
   .card > span { display: flex; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 0 10px; align-items: center; }
   .card b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card i { font-style: normal; font-size: 11px; font-weight: 500; color: var(--dim); white-space: nowrap; }
   .card img { display: block; width: calc(100% - 12px); margin: 0 6px 6px; border-radius: 7px; outline: 1px solid var(--dot); pointer-events: none; }
-  .card .none { flex: 1; display: grid; place-items: center; margin: 0 6px 6px; border-radius: 7px; background: var(--soft); color: var(--dim); font-size: 12px; }
+  .card .none { flex: 1 1 auto; display: grid; place-items: center; margin: 0 6px 6px; border-radius: 7px; background: var(--soft); color: var(--dim); font-size: 12px; }
   .card.kind { background: var(--soft); color: var(--dim); box-shadow: inset 0 0 0 1px var(--line); }
   .card.near { box-shadow: 0 0 0 1px var(--line), 0 2px 8px #00000014; }
   .card.on { color: var(--ink); box-shadow: 0 0 0 2px var(--ink), 0 6px 20px #00000026; }
-  .picked .card:not(.near, .on) { opacity: .16; }
   path { fill: none; stroke: var(--line); stroke-width: 1.25; opacity: .6; }
-  .picked path { opacity: .08; }
+  path.quiet:not(.lit) { opacity: 0; }
   path.lit { stroke: var(--ink); stroke-width: 1.5; opacity: .75; }
   path.same { stroke-dasharray: 2 5; stroke-linecap: round; opacity: .5; }
   path.same.lit { stroke: var(--dim); stroke-width: 2; opacity: 1; }
+  .group { fill: var(--dot); opacity: .45; }
+  .name.small { font-size: 14px; font-weight: 600; letter-spacing: 0; }
+  .step.small text { font-size: 10px; }
+  .step.no circle { fill: var(--line); }
   .end { fill: var(--ink); }
   .label { font-size: 12px; font-weight: 500; fill: var(--dim); paint-order: stroke; stroke: var(--bg); stroke-width: 6px; stroke-linejoin: round; }
   .spot { fill: none; stroke: var(--go); stroke-width: 2; }
@@ -132,12 +136,17 @@ const draw = (tag, attrs, parent, text) => {
 $("h1").textContent = DATA.title;
 $("#hint").textContent = T.hint;
 
-let tab = "all", picked = null, start = null, view = { x: 0, y: 0, k: 1 }, pos = {};
+let tab = "all", picked = null, start = null, view = { x: 0, y: 0, k: 1 }, before = null, pos = {};
 const ratioOf = (s) => DATA.pictures[s.shot]?.ratio ?? (s.platform === "app" ? 0.46 : 1.6);
-function size(s) {
-  if (s.kind) return [170, 32];
-  const w = s.platform === "app" ? 140 : 230;
-  return [w, 38 + Math.min((w - 12) / ratioOf(s), 420)];
+function size(s, big) {
+  if (s.kind && !(big && s.shot)) return [170, 32];
+  const tall = s.platform === "app" || ratioOf(s) < 1, w = big ? (tall ? 270 : 480) : tall ? 140 : 230;
+  return [w, 38 + Math.min((w - 12) / ratioOf(s), big ? (s.kind ? 3000 : 1600) : 420)];
+}
+/** Links out of a screen, numbered the same way on the map and in the side panel: top to bottom. */
+function waysOut(id) {
+  const place = (l) => (l.hotspot && !l.hotspot.shot ? l.hotspot.rect[1] * 10 + l.hotspot.rect[0] : 99);
+  return DATA.links.filter((l) => l.from === id).sort((a, b) => place(a) - place(b));
 }
 
 /** Fewest taps from one screen to another. Going through a menu counts as one tap, not two. */
@@ -214,13 +223,46 @@ function place(list, way) {
   }
   return { at, names };
 }
+/** One screen in the middle, the screens that lead to it on the left and the ones it opens on the right. No line crosses a card. */
+function around(id) {
+  const [w, h] = size(byId[id], true), at = { [id]: { x: 0, y: 0, w, h, big: true } }, names = [], edges = [], groups = [];
+  const side = (links, end, title) => {
+    const ids = [...new Set(links.map((l) => l[end]))].filter((x) => x !== id);
+    if (!ids.length) return;
+    const out = end === "to", sizes = ids.map((x) => size(byId[x])), many = ids.length > 5;
+    const cw = Math.max(...sizes.map((z) => z[0])), ch = Math.max(...sizes.map((z) => z[1]));
+    // Past a handful, lines only tangle: the numbers pair each button with its card, and one line joins the group.
+    const cols = many ? Math.max(2, Math.round(Math.sqrt((ids.length * (ch + 30)) / (cw + 30)))) : 1;
+    const rows = [];
+    sizes.forEach((z, i) => { const r = Math.floor(i / cols); rows[r] = Math.max(rows[r] ?? 0, z[1]); });
+    const width = cols * (cw + 30) - 30, height = rows.reduce((a, b) => a + b + 30, -30);
+    const left = out ? w + 190 : -190 - width, top = (h - height) / 2;
+    ids.forEach((x, i) => {
+      const r = Math.floor(i / cols), y = top + rows.slice(0, r).reduce((a, b) => a + b + 30, 0);
+      const key = out ? x : `< ${x}`, own = links.filter((l) => l[end] === x);
+      at[key] = { id: x, x: left + (i % cols) * (cw + 30), y, w: sizes[i][0], h: sizes[i][1] };
+      if (out) at[key].nums = own.map((l) => [links.indexOf(l) + 1, !!l.hotspot]);
+      for (const l of own) edges.push({ l, a: out ? id : key, b: out ? key : id, quiet: many });
+    });
+    if (many) groups.push({ x: left - 20, y: top - 20, w: width + 40, h: height + 40, out });
+    names.push({ text: `${title} ${ids.length}`, x: left, y: top - (many ? 56 : 38), small: true });
+  };
+  side(DATA.links.filter((l) => l.to === id), "from", T.into);
+  side(waysOut(id), "to", T.out);
+  const twin = byId[id].webview ?? DATA.screens.find((s) => s.webview === id)?.id;
+  if (twin) {
+    const [w2, h2] = size(byId[twin]);
+    at[`= ${twin}`] = { id: twin, x: (w - w2) / 2, y: h + 70, w: w2, h: h2 };
+  }
+  return { at, names, edges, groups, twin: twin && `= ${twin}` };
+}
 /** Where a button sits on a card in the map. Cards cut very tall pictures, so some buttons are out of view. */
-function spotOn(id, rect) {
-  const s = byId[id], p = pos[id];
-  if (s.kind || !p) return null;
+function spotOn(key, rect) {
+  const p = pos[key], s = byId[p?.id ?? key];
+  if (!p || (s.kind && !(p.big && s.shot))) return null;
   const w = p.w - 12, h = w / ratioOf(s);
   const y = p.y + 32 + rect[1] * h;
-  return y > p.y + p.h ? null : { x: p.x + 6 + rect[0] * w, y, w: rect[2] * w, h: rect[3] * h };
+  return y + rect[3] * h > p.y + p.h + 4 ? null : { x: p.x + 6 + rect[0] * w, y, w: rect[2] * w, h: rect[3] * h };
 }
 const move = () => { world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; };
 function fit() {
@@ -236,64 +278,78 @@ function fit() {
 const currentWay = () => (start && picked ? findWay(start, picked) : null);
 
 function render() {
-  const found = currentWay(), way = found?.length ? found : null;
+  const found = currentWay(), way = found?.length ? found : null, focus = picked && !way;
   const pairs = new Set(DATA.screens.flatMap((s) => (s.webview ? [s.id, s.webview] : [])));
   const list = DATA.screens.filter((s) => (way ? way.some((l) => l.from === s.id || l.to === s.id) : tab === "all" || (tab === "pairs" ? pairs.has(s.id) : s.platform === tab)));
-  const layout = place(list, way);
+  const layout = focus ? around(picked) : place(list, way);
+  const { groups = [], edges = (way ?? (tab === "pairs" ? [] : DATA.links)).map((l) => ({ l, a: l.from, b: l.to })) } = layout;
   pos = layout.at;
   world.replaceChildren();
-  world.classList.toggle("picked", !!picked);
-  for (const n of layout.names) Object.assign(make("div", { className: "name" }, world, n.text).style, { left: n.x + "px", top: n.y + "px" });
-  const under = draw("svg", {}, world), near = new Set([picked]), steps = [], lit = (l) => way || l.from === picked || l.to === picked;
-  const labels = [], ends = [];
-  for (const l of way ?? (tab === "pairs" ? [] : DATA.links)) {
-    const a = pos[l.from], b = pos[l.to];
+  for (const n of layout.names) Object.assign(make("div", { className: `name${n.small ? " small" : ""}` }, world, n.text).style, { left: n.x + "px", top: n.y + "px" });
+  const under = draw("svg", {}, world), strong = focus || way, labels = [], ends = [], steps = [], spots = [], lines = {};
+  const curve = (x1, y1, x2, y2) => {
+    const bend = Math.max(50, Math.abs(x2 - x1) / 2);
+    if (strong) ends.push([x2, y2]);
+    return draw("path", { d: `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`, class: strong ? "lit" : "" }, under);
+  };
+  for (const { l, a: from, b: to, quiet } of edges) {
+    const a = pos[from], b = pos[to];
     if (!a || !b) continue;
-    const on = picked && lit(l);
-    if (on) near.add(l.from).add(l.to);
-    const spot = on && l.hotspot && !l.hotspot.shot ? spotOn(l.from, l.hotspot.rect) : null;
-    const x1 = spot ? spot.x + spot.w : a.x + a.w, y1 = spot ? spot.y + spot.h / 2 : a.y + Math.min(a.h / 2, 90);
-    const x2 = b.x, y2 = b.y + Math.min(b.h / 2, 90), bend = Math.max(50, Math.abs(x2 - x1) / 2);
-    draw("path", { d: `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`, class: on ? "lit" : "" }, under);
-    if (on && l.via) labels.push([(x2 > a.x + a.w ? a.x + a.w + x2 : x1 + x2) / 2, (y1 + y2) / 2 - 9, l.via]);
-    if (on) ends.push([x2, y2]);
+    const spot = strong && l.hotspot && !l.hotspot.shot ? spotOn(from, l.hotspot.rect) : null;
+    if (spot) spots.push(spot);
+    if (spot && a.big) steps.push([spot.x - (spot.h < 24 ? 8 : 0), spot.y + (spot.h < 24 ? spot.h / 2 : 0), waysOut(picked).indexOf(l) + 1]);
+    if (quiet) continue;
+    const x1 = spot && way ? spot.x + spot.w : a.x + a.w, y1 = spot ? spot.y + spot.h / 2 : a.y + (a.big ? a.h - 20 : Math.min(a.h / 2, 90));
+    const x2 = b.x, y2 = focus ? b.y + (b.big ? b.h / 2 : Math.min(b.h / 2, 90)) : b.y + Math.min(b.h / 2, 90);
+    const line = curve(x1, y1, x2, y2);
+    if (!strong) {
+      // On the whole map, a screen that opens many others shows its lines only while the pointer is on it.
+      if (edges.filter((e) => e.a === from).length > 5) line.classList.add("quiet");
+      for (const k of [from, to]) (lines[k] ??= []).push(line);
+    }
+    if (strong && l.via) labels.push([(a.x + a.w + x2) / 2, (y1 + y2) / 2 - 9, l.via]);
     if (way) steps.push([x1 + 12, y1, steps.length + 1]);
   }
-  if (!way)
+  for (const g of groups) {
+    draw("rect", { class: "group", x: g.x, y: g.y, width: g.w, height: g.h, rx: 18 }, under);
+    const p = pos[picked], y = p.h / 2;
+    if (g.out) curve(p.w, y, g.x, y);
+    else curve(g.x + g.w, y, 0, y);
+  }
+  if (layout.twin) {
+    const a = pos[picked], b = pos[layout.twin], x = a.w / 2;
+    draw("path", { d: `M${x},${a.h} L${x},${b.y}`, class: "same lit" }, under);
+    labels.push([x, (a.h + b.y) / 2 + 4, T.same]);
+  } else if (!strong)
     for (const s of list) {
       const a = pos[s.id], b = s.webview && pos[s.webview];
       if (!b) continue;
-      const on = picked === s.id || picked === s.webview;
-      if (on) near.add(s.id).add(s.webview);
-      draw("path", { d: tab === "pairs" ? `M${a.x + a.w},${b.y + b.h / 2} L${b.x},${b.y + b.h / 2}` : `M${a.x + a.w / 2},${a.y} C${a.x + a.w / 2},${a.y - 160} ${b.x + b.w / 2},${b.y + b.h + 160} ${b.x + b.w / 2},${b.y + b.h}`, class: on || tab === "pairs" ? "same lit" : "same" }, under);
+      draw("path", { d: tab === "pairs" ? `M${a.x + a.w},${b.y + b.h / 2} L${b.x},${b.y + b.h / 2}` : `M${a.x + a.w / 2},${a.y} C${a.x + a.w / 2},${a.y - 160} ${b.x + b.w / 2},${b.y + b.h + 160} ${b.x + b.w / 2},${b.y + b.h}`, class: tab === "pairs" ? "same lit" : "same" }, under);
     }
-  for (const s of list) {
-    const p = pos[s.id];
-    if (!p) continue;
-    const card = make("button", { className: `card${s.kind ? " kind" : ""}${s.id === picked ? " on" : near.has(s.id) && picked ? " near" : ""}`, title: s.title }, world);
+  for (const [key, p] of Object.entries(pos)) {
+    const s = byId[p.id ?? key], pictured = !s.kind || (p.big && s.shot);
+    const card = make("button", { className: `card${pictured ? "" : " kind"}${key === picked ? " on" : strong ? " near" : ""}`, title: s.title }, world);
     Object.assign(card.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px", overflow: "hidden" });
     const head = make("span", {}, card);
     make("b", {}, head, s.title);
     if (s.webview) make("i", {}, head, T.webview);
-    if (!s.kind) {
+    if (pictured) {
       if (s.shot) make("img", { src: DATA.pictures[s.shot].src, alt: "", loading: "lazy" }, card);
       else make("div", { className: "none" }, card, T.none);
     }
     card.onclick = () => { if (!moved) select(s.id === picked ? null : s.id); };
+    for (const [type, on] of [["pointerenter", true], ["pointerleave", false], ["focus", true], ["blur", false]])
+      card.addEventListener(type, () => lines[key]?.forEach((line) => line.classList.toggle("lit", on)));
+    p.nums?.forEach(([n, known], i) => steps.push([p.x + 12 + i * 20, p.y - 5, n, !known]));
   }
   const over = draw("svg", { id: "over" }, world);
-  for (const l of picked ? (way ?? (tab === "pairs" ? [] : DATA.links)) : []) {
-    const spot = lit(l) && l.hotspot && !l.hotspot.shot && pos[l.to] ? spotOn(l.from, l.hotspot.rect) : null;
-    if (spot) draw("rect", { class: "spot", x: spot.x, y: spot.y, width: spot.w, height: spot.h, rx: 3 }, over);
-  }
+  for (const b of spots) draw("rect", { class: "spot", x: b.x, y: b.y, width: b.w, height: b.h, rx: 3 }, over);
   for (const [x, y] of ends) draw("circle", { class: "end", cx: x, cy: y, r: 3.5 }, over);
-  // The same words on many lines say nothing on the map; the side panel still lists them.
-  const repeated = (text) => labels.filter((l) => l[2] === text).length > 2;
-  for (const [x, y, text] of labels) if (way || !repeated(text)) draw("text", { class: "label", x, y, "text-anchor": "middle" }, over, text);
-  for (const [x, y, n] of steps) {
-    const g = draw("g", { class: "step", transform: `translate(${x},${y})` }, over);
-    draw("circle", { r: 11 }, g);
-    draw("text", { y: 4, "text-anchor": "middle" }, g, n);
+  for (const [x, y, text] of labels) draw("text", { class: "label", x, y, "text-anchor": "middle" }, over, text.length > 18 ? `${text.slice(0, 17)}…` : text);
+  for (const [x, y, n, unknown] of steps) {
+    const g = draw("g", { class: `step${way ? "" : " small"}${unknown ? " no" : ""}`, transform: `translate(${x},${y})` }, over);
+    draw("circle", { r: way ? 11 : 9.5 }, g);
+    draw("text", { y: way ? 4 : 3.5, "text-anchor": "middle" }, g, n);
   }
   for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-pressed", b.dataset.tab === tab);
   move();
@@ -324,8 +380,7 @@ function panel() {
   if (start) return route(s);
   make("p", { className: "dim" }, aside, [T[s.platform], s.url, s.webview && T.opens, s.at && `${T.taken} ${s.at}`].filter(Boolean).join(" · "));
   if (s.note) make("p", {}, aside, s.note);
-  const place = (l) => (l.hotspot && !l.hotspot.shot ? l.hotspot.rect[1] * 10 + l.hotspot.rect[0] : 99);
-  const out = DATA.links.filter((l) => l.from === picked).sort((a, b) => place(a) - place(b));
+  const out = waysOut(picked);
   const marks = out.flatMap((l, i) => (l.hotspot && !l.hotspot.shot ? [[i + 1, l.hotspot.rect]] : []));
   const app = s.webview ? s : DATA.screens.find((x) => x.webview === s.id);
   if (app) {
@@ -388,13 +443,14 @@ function remember() {
   history.replaceState(null, "", picked ? `#${start ? `${start}>` : ""}${picked}` : location.pathname.split("/").pop() || "./");
 }
 function select(id) {
-  const was = !!start;
+  if (!picked) before = view;
   picked = id;
   if (!id || (start && byId[id].platform !== byId[start].platform)) start = null;
   if (id && tab !== "all" && tab !== "pairs" && byId[id].platform !== tab) tab = "all";
   if (id && tab === "pairs" && !byId[id].webview && !DATA.screens.some((s) => s.webview === id)) tab = "all";
   panel(); render(); remember();
-  if (start || was) fit();
+  if (id || !before) fit();
+  else { view = before; move(); }
 }
 function go(from) {
   start = from;
@@ -408,7 +464,7 @@ function zoom(by, x = stage.clientWidth / 2, y = stage.clientHeight / 2) {
 const platforms = ["web", "app"].filter((x) => DATA.screens.some((s) => s.platform === x));
 const tabs = [...(platforms.length > 1 ? ["all", ...platforms] : []), ...(DATA.screens.some((s) => s.webview) ? ["pairs"] : [])];
 for (const t of tabs)
-  make("button", { onclick: () => { tab = t; picked = start = null; panel(); render(); fit(); remember(); } }, $(".tabs"), T[t]).dataset.tab = t;
+  make("button", { onclick: () => { tab = t; picked = start = before = null; panel(); render(); fit(); remember(); } }, $(".tabs"), T[t]).dataset.tab = t;
 for (const [text, name, act] of [["−", T.zoomOut, () => zoom(0.8)], ["+", T.zoomIn, () => zoom(1.25)], [T.fit, T.fit, fit]]) make("button", { onclick: act, ariaLabel: name }, $(".zoom"), text);
 
 const input = $(".find input"), results = $(".find ul");
@@ -419,19 +475,11 @@ input.oninput = () => {
   results.replaceChildren();
   if (!q) return;
   for (const s of DATA.screens.filter((s) => `${s.title} ${s.url ?? ""} ${s.id}`.toLowerCase().includes(q)).slice(0, 12)) {
-    const b = make("button", { onclick: () => { input.value = ""; results.replaceChildren(); select(s.id); center(s.id); } }, make("li", {}, results), s.title);
+    const b = make("button", { onclick: () => { input.value = ""; results.replaceChildren(); select(s.id); } }, make("li", {}, results), s.title);
     make("small", {}, b, T[s.platform]);
   }
 };
 input.onkeydown = (e) => { if (e.key === "Enter") results.querySelector("button")?.click(); };
-function center(id) {
-  const p = pos[id];
-  if (!p || start) return;
-  view.k = Math.max(view.k, 0.8);
-  view.x = stage.clientWidth / 2 - (p.x + p.w / 2) * view.k;
-  view.y = stage.clientHeight / 2 - (p.y + p.h / 2) * view.k;
-  move();
-}
 addEventListener("keydown", (e) => {
   if (e.key === "/" && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); input.focus(); }
   if (e.key === "Escape") { if (input.value) { input.value = ""; results.replaceChildren(); } else if (picked) select(null); }
@@ -477,7 +525,6 @@ stage.addEventListener("wheel", (e) => {
 const [a, b] = decodeURIComponent(location.hash.slice(1)).split(">");
 if (byId[b ?? a]) { picked = b ?? a; start = b && byId[a] ? a : null; }
 panel(); render(); fit();
-if (picked) center(picked);
 </script>
 </body>
 </html>
