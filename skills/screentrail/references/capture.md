@@ -29,6 +29,8 @@ React Navigation screens have names, not addresses. Give each one a `url` its li
 
 **Button positions on a simulator or device** are not automatic. Open the picture, estimate the button's rectangle, divide by the picture's width and height, and write it as `hotspot` with `hotspotAt`. Build the map and check that the frame sits on the button.
 
+**Developer notices** stay on top of every screen, so one of them spoils a whole run. On a Mac, each simulator or device picture is read before it is saved. If it shows a React Native warning bar, an error screen, the Expo launcher or the "Open in app?" question, the capture stops and prints the command for the screens that are left. Close the notice, then run that command. While the app's code is still loading, it waits. On other computers, and for other kinds of notices, look at the first picture yourself.
+
 ## When a picture is wrong
 
 | You see | Do |
@@ -40,6 +42,6 @@ React Navigation screens have names, not addresses. Give each one a `url` its li
 | Content that only appears after a choice | Click through it with `before` |
 | An empty screen | Use test data that fills it, with a `url` that has content |
 | The system's "Open in app?" question (iOS) | Accept it once by hand, then capture again |
-| A developer warning at the bottom of the app | Dismiss it, or use a release build |
+| A developer warning at the bottom of the app | Close it with its ✕, or use a release build |
 
 `before` steps really click. Never use one that buys, sends, deletes or publishes something.

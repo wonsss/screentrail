@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { before, after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findChrome } from "../skills/screentrail/scripts/lib/chrome.mjs";
 import { depths, imageSize, loadMap, project, startOf, validate } from "../skills/screentrail/scripts/lib/map.mjs";
+import { developerNotice } from "../skills/screentrail/scripts/lib/notices.mjs";
 import { filesBehind, loadState, saveRecord } from "../skills/screentrail/scripts/lib/records.mjs";
 import { serve, server } from "../examples/kiln/serve.mjs";
 
@@ -350,4 +351,35 @@ test("a button further down gets its own picture, and failures are counted", { s
   assert.match(r.text, /web\.gone: the server answered 404/);
   assert.ok(existsSync(join(root, "screentrail/shots/web.home--web.class.jpg")));
   assert.ok(!existsSync(join(root, "screentrail/shots/web.gone.jpg")));
+});
+
+test("only the wording of development tools counts as a notice", () => {
+  assert.equal(developerNotice(["4:39", "Open debugger to view warnings."]).line, "Open debugger to view warnings.");
+  assert.equal(developerNotice(["Bundling 45%"]).wait, true);
+  assert.equal(developerNotice(["Open in “Kiln Street”?"]).wait, false);
+  assert.equal(developerNotice(["Warnings", "Downloading 3 files", "Open in Maps", "Server development", "Debugger", "Save 20%"]), null);
+});
+
+test("a developer notice on a device stops the capture, and nothing wrong is saved", { skip: process.platform === "win32" && "uses shell scripts", timeout: 60000 }, () => {
+  const root = copy();
+  const bin = mkdtempSync(join(tmpdir(), "screentrail-bin-"));
+  const script = (name, body) => (writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`), chmodSync(join(bin, name), 0o755));
+  script("xcrun", `case "$*" in *list*) echo '{"devices":{"ios":[{"name":"Phone","udid":"1"}]}}';; *screenshot*) for last; do :; done; printf shot >> "${bin}/count"; printf picture > "$last";; esac`);
+  // The notice appears on the second picture.
+  script("osascript", `if [ "$(cat "${bin}/count")" = shot ]; then echo Classes; else echo "Open debugger to view warnings."; fi`);
+  let ids;
+  edit(root, (m) => {
+    m.app = { capture: "ios", scheme: "kiln", waitMs: 1 };
+    m.screens = m.screens.filter((s) => s.platform === "web" || !s.webview).map((s) => (s.platform === "app" && !s.kind ? { ...s, route: undefined, url: `/${s.id}` } : s));
+    m.links = m.links.filter((l) => [l.from, l.to].every((id) => m.screens.some((s) => s.id === id)));
+    ids = m.screens.filter((s) => s.platform === "app" && s.url).map((s) => s.id);
+  });
+  const r = spawnSync(process.execPath, [CLI, "--root", root, "capture", "--changed", "--app"], { encoding: "utf8", env: { ...process.env, PATH: bin + delimiter + process.env.PATH } });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.ok(ids.length > 2);
+  assert.match(r.stdout, /shows a developer notice, "Open debugger to view warnings\."/);
+  assert.match(r.stdout, new RegExp(`capture ${ids.slice(1).join(" ")}\n`), "it says what is left");
+  assert.match(r.stdout, new RegExp(`1 captured, ${ids.length - 1} failed`));
+  assert.doesNotMatch(r.stdout, /web\./, "--app leaves the web alone");
+  assert.deepEqual(Object.keys(loadState(project(root))), [ids[0]]);
 });

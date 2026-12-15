@@ -18,6 +18,7 @@ const HELP = `screentrail: a map of your app's real screens and the buttons betw
   capture [id…]             photograph all screens, or only these
   capture --changed         only screens whose code changed, or that have no picture;
                             a shared file is tried on a few screens first
+  capture --web | --app     only that platform; also works with --changed
   check                     list mistakes, new screens and out-of-date pictures
   build                     write screentrail/index.html
   open                      build, then open it
@@ -102,25 +103,34 @@ const commands = {
   },
   async capture() {
     const map = ready();
-    const ids = rest.filter((x) => x !== "--changed");
-    const onlyChanged = ids.length < rest.length;
+    const platforms = ["web", "app"].filter((x) => rest.includes(`--${x}`));
+    const here = (s) => !platforms.length || platforms.includes(s.platform);
+    const part = { ...map, screens: map.screens.filter(here) };
+    const onlyChanged = rest.includes("--changed");
+    const ids = rest.filter((x) => !["--changed", "--web", "--app"].includes(x));
+    if (platforms.length && !onlyChanged) {
+      if (ids.length) throw new UserError("Give screen ids or a platform, not both.");
+      ids.push(...part.screens.filter(openable).map((s) => s.id));
+      if (!ids.length) throw new UserError(`The map has no ${platforms.join(" or ")} screens to capture.`);
+    }
     const old = onlyChanged ? outdated(p, map) : { changed: [], shared: [] };
     let tried = [];
     if (onlyChanged) {
       const own = new Set(old.changed.map((x) => x.id));
-      ids.push(...map.screens.filter((s) => own.has(s.id) || (!s.kind && openable(s) && !shotFile(p, s.id))).map((s) => s.id));
-      tried = samples(map, old).filter((id) => !ids.includes(id));
+      ids.push(...part.screens.filter((s) => own.has(s.id) || (!s.kind && openable(s) && !shotFile(p, s.id))).map((s) => s.id));
+      tried = samples(part, old).filter((id) => !ids.includes(id));
       ids.push(...tried);
-      if (!ids.length) return log("Every picture is up to date.");
+      if (!ids.length) return log(platforms.length ? `Every ${platforms.join(" and ")} picture is up to date.` : "Every picture is up to date.");
       if (tried.length) log(`${old.shared.filter((x) => isVisible(x.file)).length} shared file(s) changed. Trying ${tried.length} screen(s) that use them: ${tried.join(", ")}`);
     }
-    const { looks, ...count } = await capture(p, map, ids, log);
+    const { looks, stopped, ...count } = await capture(p, map, ids, log);
     if (tried.length) {
-      const { spread, settled } = conclude(map, old.shared, tried, looks);
+      const { spread, settled } = conclude(part, old.shared, tried, looks);
       settle(p, settled);
       const held = new Set(settled.flatMap((x) => x.ids).filter((id) => !looks.has(id)));
       if (held.size) log(`\nThe shared change cannot be seen, so ${held.size} more picture(s) still hold.`);
-      if (spread.length) {
+      if (spread.length && stopped) log(`\nA shared change can be seen. Once the notice is closed, also capture: ${spread.join(" ")}`);
+      else if (spread.length) {
         log(`\nA shared change can be seen. Capturing the other ${spread.length} screen(s) that use it.`);
         const more = await capture(p, map, spread, log);
         count.ok += more.ok;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- A capture on a simulator or device stops when a developer notice covers the app, such as "Open debugger to view warnings", instead of saving it on every picture. It prints the command for the screens that are left. This needs a Mac.
+- `capture --app` and `capture --web` take one platform only, also with `--changed`.
+
 ## 0.2.0
 
 - `check` knows which files each picture was made from: imports, layouts, styles and images. It compares their content, so it works without git and after history is rewritten.

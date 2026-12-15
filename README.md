@@ -103,6 +103,7 @@ Next.js (app and pages routers), React Router, Remix, Vue Router, Nuxt, SvelteKi
 
 - The scan reads text and does not run your code. Links built at run time can be missed, so the agent checks the draft.
 - On a simulator or device, button positions are estimated from the picture by your agent.
+- A development build can draw its own notices over the app. On a Mac, Screentrail recognises the common ones and stops before saving them; you or your agent close the notice and continue.
 - If screens need an account, you sign in yourself in a separate browser window. The session stays on your computer, outside the repository, until you run `logout`.
 
 ## Without an agent

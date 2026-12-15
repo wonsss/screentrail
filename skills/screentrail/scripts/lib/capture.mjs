@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { launch } from "./chrome.mjs";
 import { compare } from "./compare.mjs";
 import { UserError, shotFile } from "./map.mjs";
+import { developerNotice, readText } from "./notices.mjs";
 import { filesBehind, loadRecord, saveRecord } from "./records.mjs";
 import { isDynamic, routePattern } from "./routes.mjs";
 
@@ -177,7 +178,7 @@ function pick(map, only) {
   return map.screens.filter((s) => openable(s) && (!only.length || only.includes(s.id)));
 }
 
-/** `results.looks` says for each screen whether it looks "new", "changed", "words" (only its text differs) or "same". */
+/** `results.looks` says for each screen whether it looks "new", "changed", "words" (only its text differs) or "same". `stopped`: it gave up, because every next picture would be wrong too. */
 export async function capture(p, map, only, log) {
   const chosen = pick(map, only);
   const results = { ok: 0, failed: 0, looks: new Map() };
@@ -317,7 +318,8 @@ export async function capture(p, map, only, log) {
     const browser = await launch(p.root).catch(() => null);
     const blank = await browser?.newPage({ viewport: [100, 100] }).catch(() => null);
     log(`app: ${byDevice.length} screen(s) on ${device.name}`);
-    for (const s of byDevice) {
+    let reads = true;
+    for (const [i, s] of byDevice.entries()) {
       const web = s.webview && map.screens.find((x) => x.id === s.webview);
       // A screen with no address of its own is opened through the app's general web view screen.
       const page = web && address(web);
@@ -336,7 +338,29 @@ export async function capture(p, map, only, log) {
         await sleep(map.app?.waitMs ?? (s.webview ? 8000 : 4000));
         // The clock at the top changes by itself.
         const ignored = [[0, 0, 1, 0.06], ...(s.ignore ?? []).filter(Array.isArray)];
-        log(`  ✓ ${s.id}  ${url}  ${await store(s, [{ name: s.id, image: device.screenshot(), ext: device.ext, ignored }], { url }, blank)}`);
+        let image = device.screenshot();
+        let lines = reads ? readText(image, device.ext) : [];
+        if (!lines) {
+          reads = false;
+          lines = [];
+          log("  Pictures cannot be checked for developer notices on this computer. Open one and look.");
+        }
+        let notice = developerNotice(lines);
+        for (let tries = 0; notice?.wait && tries < 20; tries++) {
+          await sleep(3000);
+          image = device.screenshot();
+          notice = developerNotice(readText(image, device.ext) ?? []);
+        }
+        if (notice) {
+          const left = byDevice.slice(i);
+          results.failed += left.length;
+          results.stopped = true;
+          log(`  ✗ ${s.id}: the picture shows a developer notice, "${notice.line}". It was not saved.
+Stopped, because the notice would be on the next pictures too. Close it on ${device.name}, then capture what is left:
+  capture ${left.map((x) => x.id).join(" ")}`);
+          break;
+        }
+        log(`  ✓ ${s.id}  ${url}  ${await store(s, [{ name: s.id, image, ext: device.ext, ignored }], { url }, blank)}`);
       } catch (error) {
         fail(s, String(error.stderr?.length ? error.stderr : error.message).trim().split("\n").slice(0, 3).join(" "));
       }

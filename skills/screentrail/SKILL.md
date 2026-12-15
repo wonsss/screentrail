@@ -47,6 +47,10 @@ If `screentrail/screens.json` exists, go to **Update**. Otherwise start here.
 1. Run `check`. It knows which files each picture was made from, through imports, styles and images, so it lists the pictures a code change affects, and also new screens, deleted files and screens nothing leads to.
 2. Change `screens.json` by hand for those items only. `scan --json` prints what the code says now. Do not redraft the map: that would lose its names and links.
 3. Run `capture --changed`. It photographs the affected screens and those without a picture. When a file that many screens use has changed, it tries two of them first and captures the rest only if those look different.
+   - Let the command choose the screens. A list of ids made by hand takes pictures nobody needs.
+   - If the user asks about the app or the website only, add `--app` or `--web`.
+   - On a simulator or device, open the first picture while the rest are being taken. If something covers the app, stop the command, remove it and start again.
+   - A picture that turned out wrong counts as up to date. Capture it again by id: `--changed` skips it.
 4. Read what it says about each screen. It compares every new picture with the last one:
    - **Looks different**: open the picture and check that the change is the one intended. Say so if a screen changed that nobody meant to change.
    - **Only text differs**: new data, or new words in the code. The named parts tell you which.
