@@ -6,12 +6,12 @@
 <title>Screen map</title>
 <style>
   :root {
-    --bg: #eceff1; --dot: #d3d9dd; --card: #fff; --ink: #17212b; --dim: #5d6b78; --line: #a9b5bf;
-    --go: #d6336c; --on-go: #fff; --web: #0b7285; --soft: #f4f6f7;
+    --bg: #f3f3f2; --dot: #dededc; --card: #fff; --ink: #1c1c1b; --dim: #6b6b68; --line: #bdbdb9;
+    --go: #3563f2; --on-go: #fff; --soft: #f3f3f2;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #10161b; --dot: #222c34; --card: #1b242c; --ink: #e8edf1; --dim: #94a3b0; --line: #465561; --go: #ff7aa8; --on-go: #2a0714; --web: #66d0e0; --soft: #243039; }
+    :root { --bg: #141414; --dot: #292928; --card: #212120; --ink: #ededeb; --dim: #9d9d99; --line: #51514e; --go: #5b82ff; --on-go: #fff; --soft: #2d2d2b; }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
@@ -19,7 +19,7 @@
   button, select, input { font: inherit; color: inherit; }
   button { cursor: pointer; border: 0; border-radius: 8px; background: var(--card); padding: 7px 12px; }
   button:hover { background: var(--soft); }
-  :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 16px; }
   h1 { font-size: 17px; margin: 0; letter-spacing: -0.01em; }
   h2 { font-size: 19px; line-height: 1.25; margin: 14px 0 2px; text-wrap: balance; }
@@ -42,28 +42,29 @@
   .card:hover { background: var(--card); box-shadow: 0 4px 16px #0000002e; }
   .card > span { display: flex; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 0 10px; align-items: center; }
   .card b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .card i { font-style: normal; font-size: 11px; font-weight: 600; color: var(--web); white-space: nowrap; }
+  .card i { font-style: normal; font-size: 11px; font-weight: 500; color: var(--dim); white-space: nowrap; }
   .card img { display: block; width: calc(100% - 12px); margin: 0 6px 6px; border-radius: 7px; outline: 1px solid var(--dot); pointer-events: none; }
   .card .none { flex: 1; display: grid; place-items: center; margin: 0 6px 6px; border-radius: 7px; background: var(--soft); color: var(--dim); font-size: 12px; }
-  .card.kind { background: var(--ink); color: var(--bg); }
-  .card.near { box-shadow: 0 0 0 2px var(--line); }
-  .card.on { box-shadow: 0 0 0 4px var(--go); }
+  .card.kind { background: var(--soft); color: var(--dim); box-shadow: inset 0 0 0 1px var(--line); }
+  .card.near { box-shadow: 0 0 0 1px var(--line), 0 2px 8px #00000014; }
+  .card.on { color: var(--ink); box-shadow: 0 0 0 2px var(--ink), 0 6px 20px #00000026; }
   .picked .card:not(.near, .on) { opacity: .16; }
-  path { fill: none; stroke: var(--line); stroke-width: 1.5; opacity: .55; }
+  path { fill: none; stroke: var(--line); stroke-width: 1.25; opacity: .6; }
   .picked path { opacity: .08; }
-  path.lit { stroke: var(--go); stroke-width: 2.5; opacity: 1; }
-  path.same { stroke: var(--web); stroke-dasharray: 6 5; opacity: .4; }
-  path.same.lit { stroke: var(--web); stroke-width: 3; opacity: 1; }
-  .label { font-size: 12px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
-  .spot { fill: none; stroke: var(--go); stroke-width: 2.5; }
-  .step circle { fill: var(--go); }
+  path.lit { stroke: var(--ink); stroke-width: 1.5; opacity: .75; }
+  path.same { stroke-dasharray: 2 5; stroke-linecap: round; opacity: .5; }
+  path.same.lit { stroke: var(--dim); stroke-width: 2; opacity: 1; }
+  .end { fill: var(--ink); }
+  .label { font-size: 12px; font-weight: 500; fill: var(--dim); paint-order: stroke; stroke: var(--bg); stroke-width: 6px; stroke-linejoin: round; }
+  .spot { fill: none; stroke: var(--go); stroke-width: 2; }
+  .step circle { fill: var(--go); stroke: #ffffffb3; }
   .step text { fill: var(--on-go); font-size: 12px; font-weight: 700; }
   .zoom { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 4px; z-index: 3; }
   .zoom button { min-width: 36px; }
   aside { width: min(420px, 100vw); margin: 0 12px 12px; padding: 14px 16px 24px; overflow: auto; background: var(--card); border-radius: 14px; }
   aside[hidden] { display: none; }
   aside button { background: var(--soft); }
-  aside button.go { background: var(--go); color: var(--on-go); }
+  aside button.go { background: var(--ink); color: var(--card); }
   aside p { margin: 4px 0; overflow-wrap: anywhere; }
   aside ol, aside ul { padding: 0; margin: 0; list-style: none; }
   aside li { margin: 0 0 8px; }
@@ -79,8 +80,9 @@
   .shot.small { width: 260px; max-width: 100%; }
   .shot.small.tall { width: 150px; }
   .shot img { display: block; width: 100%; border-radius: 8px; outline: 1px solid var(--dot); }
-  .mark { position: absolute; border: 2.5px solid var(--go); border-radius: 5px; }
-  .mark .num { position: absolute; right: calc(100% + 1px); top: -5px; }
+  .mark { position: absolute; border: 2px solid var(--go); border-radius: 5px; box-shadow: 0 0 0 1px #ffffffb3; }
+  .mark .num { position: absolute; right: calc(100% + 1px); top: -5px; box-shadow: 0 0 0 1px #ffffffb3; }
+  .mark .num.in { right: auto; left: 2px; top: 2px; }
   .both { display: grid; grid-template-columns: 1fr 1.7fr; gap: 12px; align-items: start; }
   .both .shot { width: 100%; }
   select { border: 0; border-radius: 8px; background: var(--soft); padding: 7px 10px; max-width: 200px; }
@@ -243,7 +245,7 @@ function render() {
   world.classList.toggle("picked", !!picked);
   for (const n of layout.names) Object.assign(make("div", { className: "name" }, world, n.text).style, { left: n.x + "px", top: n.y + "px" });
   const under = draw("svg", {}, world), near = new Set([picked]), steps = [], lit = (l) => way || l.from === picked || l.to === picked;
-  const labels = [];
+  const labels = [], ends = [];
   for (const l of way ?? (tab === "pairs" ? [] : DATA.links)) {
     const a = pos[l.from], b = pos[l.to];
     if (!a || !b) continue;
@@ -254,6 +256,7 @@ function render() {
     const x2 = b.x, y2 = b.y + Math.min(b.h / 2, 90), bend = Math.max(50, Math.abs(x2 - x1) / 2);
     draw("path", { d: `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`, class: on ? "lit" : "" }, under);
     if (on && l.via) labels.push([(x2 > a.x + a.w ? a.x + a.w + x2 : x1 + x2) / 2, (y1 + y2) / 2 - 9, l.via]);
+    if (on) ends.push([x2, y2]);
     if (way) steps.push([x1 + 12, y1, steps.length + 1]);
   }
   if (!way)
@@ -283,7 +286,10 @@ function render() {
     const spot = lit(l) && l.hotspot && !l.hotspot.shot && pos[l.to] ? spotOn(l.from, l.hotspot.rect) : null;
     if (spot) draw("rect", { class: "spot", x: spot.x, y: spot.y, width: spot.w, height: spot.h, rx: 3 }, over);
   }
-  for (const [x, y, text] of labels) draw("text", { class: "label", x, y, "text-anchor": "middle" }, over, text);
+  for (const [x, y] of ends) draw("circle", { class: "end", cx: x, cy: y, r: 3.5 }, over);
+  // The same words on many lines say nothing on the map; the side panel still lists them.
+  const repeated = (text) => labels.filter((l) => l[2] === text).length > 2;
+  for (const [x, y, text] of labels) if (way || !repeated(text)) draw("text", { class: "label", x, y, "text-anchor": "middle" }, over, text);
   for (const [x, y, n] of steps) {
     const g = draw("g", { class: "step", transform: `translate(${x},${y})` }, over);
     draw("circle", { r: 11 }, g);
@@ -301,7 +307,7 @@ function picture(s, parent, marks = [], shot = s.shot, small = false) {
   for (const [n, [x, y, w, h]] of marks) {
     const m = make("div", { className: "mark" }, box);
     Object.assign(m.style, { left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%", height: h * 100 + "%" });
-    if (n) make("span", { className: "num" }, m, n);
+    if (n) make("span", { className: x < 0.03 ? "num in" : "num" }, m, n);
   }
 }
 function panel() {
