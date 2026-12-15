@@ -1,0 +1,9 @@
+{
+  "name": "screentrail",
+  "version": "0.1.0",
+  "description": "A map of your app's real screens and the buttons between them, kept in step with the code.",
+  "author": { "name": "wonsss", "url": "https://github.com/wonsss" },
+  "repository": "https://github.com/wonsss/screentrail",
+  "license": "MIT",
+  "keywords": ["screens", "navigation", "user-flow", "screenshots", "sitemap", "documentation"]
+}

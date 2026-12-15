@@ -1,0 +1,13 @@
+{
+  "name": "screentrail",
+  "owner": { "name": "wonsss", "url": "https://github.com/wonsss" },
+  "description": "A map of your app's real screens and the buttons between them.",
+  "plugins": [
+    {
+      "name": "screentrail",
+      "source": "./",
+      "description": "Photographs every screen of a web or mobile app and draws which button leads where.",
+      "category": "documentation"
+    }
+  ]
+}

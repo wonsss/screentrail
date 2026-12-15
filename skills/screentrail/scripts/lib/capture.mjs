@@ -1,0 +1,257 @@
+// Takes a picture of each screen and, in a browser, finds the buttons that lead elsewhere.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { launch } from "./chrome.mjs";
+import { UserError, loadState, recordShot } from "./map.mjs";
+import { isDynamic, routePattern } from "./routes.mjs";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Visits made while capturing should not show up in the project's own statistics. */
+const ANALYTICS = ["*google-analytics.com*", "*googletagmanager.com*", "*doubleclick.net*", "*googlesyndication.com*", "*posthog.com*", "*sentry.io*", "*segment.io*", "*mixpanel.com*", "*amplitude.com*", "*plausible.io*", "*clarity.ms*", "*hotjar.com*"];
+
+/** Runs inside the page: finds a link or button, and where it is. */
+function findInPage({ selector, text, pattern, avoid, scopes, scroll }) {
+  const clean = (s) => (s ?? "").replace(/\s+/g, " ").trim();
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return r.width >= 2 && r.height >= 2 && style.visibility !== "hidden" && style.opacity !== "0" ? r : null;
+  };
+  const path = (el) => {
+    const url = new URL(el.getAttribute("href"), location.href);
+    return url.origin === location.origin ? url.pathname : null;
+  };
+  const test = (el) => {
+    if (selector) return true;
+    if (text) return clean(el.innerText) === text || clean(el.getAttribute("aria-label")) === text;
+    const p = path(el);
+    return p && new RegExp(pattern).test(decodeURI(p)) && !avoid.some((a) => new RegExp(a).test(decodeURI(p)));
+  };
+  const query = selector ?? (text ? "a,button,[role=button],[role=link],[role=tab],[role=menuitem],summary,label,input[type=submit]" : "a[href]");
+  const inside = (r) => r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
+  let below = null;
+  for (const scope of scopes) {
+    for (const root of document.querySelectorAll(scope)) {
+      for (const el of root.querySelectorAll(query)) {
+        if (!test(el) || !visible(el)) continue;
+        if (inside(visible(el))) {
+          below = null;
+          return answer(el, false);
+        }
+        below ??= el;
+      }
+    }
+    if (below) break;
+  }
+  if (!below) return null;
+  if (!scroll) return { path: below.matches("a[href]") ? path(below) : null, below: true };
+  below.scrollIntoView({ block: "center", behavior: "instant" });
+  return answer(below, true);
+  function answer(el, scrolled) {
+    const r = visible(el);
+    const cut = (v) => Math.min(1, Math.max(0, v));
+    const x = cut(r.left / innerWidth), y = cut(r.top / innerHeight);
+    const rect = [x, y, Math.min(1 - x, r.width / innerWidth), Math.min(1 - y, r.height / innerHeight)].map((v) => Math.round(v * 10000) / 10000);
+    return { path: el.matches("a[href]") ? path(el) : null, rect, below: scrolled };
+  }
+}
+
+function clickInPage({ selector, text, all }) {
+  const clean = (s) => (s ?? "").replace(/\s+/g, " ").trim();
+  const found = [...document.querySelectorAll(selector ?? "a,button,[role=button],[role=tab],summary")].filter(
+    (el) => (!text || clean(el.innerText) === text || clean(el.getAttribute("aria-label")) === text) && el.getClientRects().length,
+  );
+  for (const el of all ? found : found.slice(0, 1)) el.click();
+  return found.length;
+}
+
+async function prepare(page, steps = []) {
+  for (const step of steps) {
+    if (step.wait) await sleep(step.wait);
+    else if (step.click || step.clickText || step.clickAll) {
+      const n = await page.run(clickInPage, { selector: step.click ?? step.clickAll, text: step.clickText, all: !!step.clickAll });
+      if (!n) throw new Error(`nothing to click for ${JSON.stringify(step)}`);
+      await sleep(600);
+    } else throw new Error(`unknown step ${JSON.stringify(step)}`);
+  }
+}
+
+const isDevice = (map, s) => s.platform === "app" && map.app?.capture !== "browser";
+const openable = (s) => !s.shotOf && (s.url || s.route?.startsWith("/") || s.webview);
+
+/** Parents first, so a detail screen's address is known from the list that links to it. */
+function inOrder(map, screens) {
+  const done = new Set();
+  const out = [];
+  const visit = (s) => {
+    if (done.has(s.id)) return;
+    done.add(s.id);
+    if (!s.url && isDynamic(s.route))
+      for (const l of map.links) if (l.to === s.id) { const parent = screens.find((x) => x.id === l.from); if (parent) visit(parent); }
+    out.push(s);
+  };
+  screens.forEach(visit);
+  return out;
+}
+
+function pick(map, only) {
+  const unknown = only.filter((id) => !map.screens.some((s) => s.id === id));
+  if (unknown.length) throw new UserError(`Not on the map: ${unknown.join(", ")}`);
+  return map.screens.filter((s) => openable(s) && (!only.length || only.includes(s.id)));
+}
+
+export async function capture(p, map, only, log) {
+  const chosen = pick(map, only);
+  const results = { ok: 0, failed: 0 };
+  const found = {};
+  const address = (s) => s.url ?? (s.route && !isDynamic(s.route) ? s.route : null) ?? found[s.id] ?? loadState(p)[s.id]?.url ?? null;
+  const fail = (s, why) => {
+    results.failed++;
+    log(`  ✗ ${s.id}: ${why}`);
+  };
+  mkdirSync(p.shots, { recursive: true });
+  const save = (name, image, ext = "jpg") => {
+    rmSync(join(p.shots, `${name}.${ext === "jpg" ? "png" : "jpg"}`), { force: true });
+    writeFileSync(join(p.shots, `${name}.${ext}`), image);
+  };
+
+  const byBrowser = chosen.filter((s) => !isDevice(map, s));
+  if (byBrowser.length) {
+    const browser = await launch(p.root);
+    try {
+      for (const platform of ["web", "app"]) {
+        const list = inOrder(map, byBrowser.filter((s) => s.platform === platform));
+        if (!list.length) continue;
+        const settings = map[platform] ?? {};
+        const origin = process.env.SCREENTRAIL_ORIGIN ?? settings.origin ?? map.web?.origin;
+        if (!/^https?:\/\//.test(origin ?? "")) throw new UserError(`Set ${platform}.origin in screens.json to the address the project runs at, such as http://localhost:3000.`);
+        const viewport = settings.viewport ?? (platform === "app" ? [390, 844] : [1280, 800]);
+        const page = await browser.newPage({ viewport, scale: platform === "app" ? 2 : 1, mobile: platform === "app", block: [...ANALYTICS, ...(settings.block ?? [])] });
+        log(`${platform}: ${list.length} screen(s) from ${origin}`);
+        for (const s of list) {
+          const url = address(s);
+          if (!url) {
+            fail(s, "no address yet. Give it a url, or capture the screen that links to it first");
+            continue;
+          }
+          try {
+            await page.resize(s.viewport ?? viewport);
+            const status = await page.goto(new URL(url, s.origin ?? origin).href);
+            await sleep(settings.waitMs ?? 1200);
+            // The Next.js development badge is not part of the product.
+            await page.run("() => { document.head.append(Object.assign(document.createElement('style'), { textContent: 'nextjs-portal { display: none !important }' })) }");
+            await prepare(page, s.before);
+            if (status >= 400) throw new Error(`the server answered ${status} for ${url}`);
+            save(s.id, await page.screenshot());
+            const hotspots = {};
+            const missing = [];
+            // Menus drawn on this screen's picture are looked up here too.
+            const owners = [s, ...map.screens.filter((x) => x.shotOf === s.id)];
+            for (const owner of owners)
+              for (const link of map.links.filter((l) => l.from === owner.id)) {
+                const target = map.screens.find((x) => x.id === link.to);
+                if (!link.selector && !link.text && (target.kind || !(target.route ?? target.url)?.startsWith("/"))) continue;
+                const pattern = routePattern(target.route ?? target.url.split(/[?#]/)[0]);
+                const avoid = isDynamic(target.route) ? map.screens.filter((x) => x.platform === platform && x.route && !isDynamic(x.route)).map((x) => routePattern(x.route)) : [];
+                const scopes = owner.scope ? [owner.scope] : owner.kind ? ["nav,aside,header,footer", "body"] : ["main", "body"];
+                const ask = { selector: link.selector, text: link.text, pattern, avoid, scopes };
+                let hit = await page.run(findInPage, ask);
+                const key = `${owner.id}>${link.to}`;
+                if (!hit) {
+                  missing.push(link.to);
+                  continue;
+                }
+                if (hit.path && isDynamic(target.route)) found[target.id] ??= hit.path;
+                if (hit.below) {
+                  hit = await page.run(findInPage, { ...ask, scroll: true });
+                  await sleep(400);
+                  const name = `${owner.id}--${link.to}`;
+                  save(name, await page.screenshot());
+                  if (hit?.rect) hotspots[key] = { rect: hit.rect, shot: name };
+                  await page.run("() => scrollTo({ top: 0, behavior: 'instant' })");
+                } else hotspots[key] = { rect: hit.rect };
+              }
+            recordShot(p, s.id, { url, status, hotspots });
+            results.ok++;
+            log(`  ✓ ${s.id}  ${url}  ${Object.keys(hotspots).length} button(s)${missing.length ? `, not found: ${missing.join(", ")}` : ""}`);
+          } catch (error) {
+            fail(s, error.message);
+          }
+          await sleep(settings.delayMs ?? 1000);
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+
+  const byDevice = chosen.filter((s) => isDevice(map, s));
+  if (byDevice.length) {
+    const device = deviceFor(map.app ?? {});
+    log(`app: ${byDevice.length} screen(s) on ${device.name}`);
+    for (const s of byDevice) {
+      const web = s.webview && map.screens.find((x) => x.id === s.webview);
+      const url = address(s) ?? (web && address(web));
+      if (!url) {
+        fail(s, "no address. Give it a url the app's deep links accept");
+        continue;
+      }
+      try {
+        device.open(url);
+        await sleep(map.app?.waitMs ?? (s.webview ? 8000 : 4000));
+        save(s.id, device.screenshot(), device.ext);
+        recordShot(p, s.id, { url });
+        results.ok++;
+        log(`  ✓ ${s.id}  ${url}`);
+      } catch (error) {
+        fail(s, String(error.stderr?.length ? error.stderr : error.message).trim().split("\n").slice(0, 3).join(" "));
+      }
+    }
+  }
+  return results;
+}
+
+function deviceFor(app) {
+  const run = (cmd, args) => execFileSync(cmd, args, { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 27 });
+  if (!app.scheme) throw new UserError('Set app.scheme in screens.json to the app\'s deep link scheme, such as "myapp".');
+  const deepLink = (url) => {
+    const full = /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `${app.scheme}://${url}`;
+    if (/['"\\\s`$]/.test(full)) throw new Error(`unsafe characters in ${full}`);
+    return full;
+  };
+  if (app.capture === "android") {
+    const base = app.device ? ["-s", app.device] : [];
+    return {
+      name: app.device ?? "the running Android device",
+      ext: "png",
+      // adb joins its arguments into one shell line, so the address is quoted for the device's shell.
+      open: (url) => run("adb", [...base, "shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", `'${deepLink(url)}'`, ...(app.package ? [app.package] : [])]),
+      screenshot: () => run("adb", [...base, "exec-out", "screencap", "-p"]),
+    };
+  }
+  if (app.capture && app.capture !== "ios") throw new UserError('app.capture must be "ios", "android" or "browser".');
+  let booted;
+  try {
+    booted = Object.values(JSON.parse(run("xcrun", ["simctl", "list", "devices", "booted", "-j"])).devices).flat();
+  } catch {
+    throw new UserError("iOS capture needs a Mac with Xcode. Set app.capture to \"android\" or \"browser\" instead.");
+  }
+  const device = app.device ? booted.find((d) => d.name === app.device || d.udid === app.device) : booted[0];
+  if (!device) throw new UserError(app.device ? `Start the ${app.device} simulator first.` : "Start an iOS simulator first.");
+  return {
+    name: device.name,
+    ext: "jpg",
+    open: (url) => run("xcrun", ["simctl", "openurl", device.udid, deepLink(url)]),
+    screenshot() {
+      const dir = mkdtempSync(join(tmpdir(), "screentrail-"));
+      try {
+        run("xcrun", ["simctl", "io", device.udid, "screenshot", "--type=jpeg", join(dir, "shot.jpg")]);
+        return readFileSync(join(dir, "shot.jpg"));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  };
+}

@@ -1,0 +1,14 @@
+{
+  "name": "screentrail",
+  "version": "0.1.0",
+  "description": "A map of your app's real screens and the buttons between them.",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "screentrail": "skills/screentrail/scripts/screentrail.mjs" },
+  "files": ["skills"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test --test-timeout=120000 tests/*.test.mjs",
+    "demo": "node examples/kiln/serve.mjs"
+  }
+}

@@ -1,0 +1,247 @@
+{
+  "title": "Kiln Street",
+  "lang": "en",
+  "web": {
+    "origin": "http://localhost:4173",
+    "delayMs": 0,
+    "waitMs": 300
+  },
+  "app": {
+    "capture": "browser",
+    "origin": "http://localhost:4173",
+    "waitMs": 300
+  },
+  "start": {
+    "web": "web.home",
+    "app": "app.home"
+  },
+  "screens": [
+    {
+      "id": "web.home",
+      "platform": "web",
+      "title": "Home",
+      "route": "/",
+      "source": "index.html"
+    },
+    {
+      "id": "web.menu",
+      "platform": "web",
+      "title": "Top menu",
+      "kind": "menu",
+      "shotOf": "web.home"
+    },
+    {
+      "id": "web.classes",
+      "platform": "web",
+      "title": "Classes",
+      "route": "/classes.html",
+      "source": "classes.html"
+    },
+    {
+      "id": "web.studio",
+      "platform": "web",
+      "title": "The studio",
+      "route": "/studio.html",
+      "source": "studio.html"
+    },
+    {
+      "id": "web.giftCards",
+      "platform": "web",
+      "title": "Gift cards",
+      "route": "/gift-cards.html",
+      "source": "gift-cards.html"
+    },
+    {
+      "id": "web.account",
+      "platform": "web",
+      "title": "Your bookings",
+      "route": "/account.html",
+      "source": "account.html"
+    },
+    {
+      "id": "web.class",
+      "platform": "web",
+      "title": "Class",
+      "route": "/classes/:class",
+      "source": "classes/wheel.html",
+      "note": "One page per class. This is the first one the list links to."
+    },
+    {
+      "id": "web.book",
+      "platform": "web",
+      "title": "Book a place",
+      "route": "/book.html",
+      "source": "book.html"
+    },
+    {
+      "id": "web.booked",
+      "platform": "web",
+      "title": "Booked",
+      "route": "/booked.html",
+      "source": "booked.html"
+    },
+    {
+      "id": "app.home",
+      "platform": "app",
+      "title": "Home",
+      "url": "/app/index.html",
+      "source": "app/index.html"
+    },
+    {
+      "id": "app.tabs",
+      "platform": "app",
+      "title": "Tab bar",
+      "kind": "menu",
+      "shotOf": "app.home"
+    },
+    {
+      "id": "app.schedule",
+      "platform": "app",
+      "title": "My classes",
+      "url": "/app/schedule.html",
+      "source": "app/schedule.html"
+    },
+    {
+      "id": "app.profile",
+      "platform": "app",
+      "title": "Profile",
+      "url": "/app/profile.html",
+      "source": "app/profile.html"
+    },
+    {
+      "id": "app.class",
+      "platform": "app",
+      "title": "Class",
+      "url": "/app/class.html",
+      "source": "app/class.html",
+      "webview": "web.class"
+    },
+    {
+      "id": "app.ticket",
+      "platform": "app",
+      "title": "Ticket",
+      "url": "/app/ticket.html",
+      "source": "app/ticket.html"
+    }
+  ],
+  "links": [
+    {
+      "from": "web.home",
+      "to": "web.menu",
+      "via": "",
+      "evidence": "index.html"
+    },
+    {
+      "from": "web.menu",
+      "to": "web.classes",
+      "via": "Classes",
+      "evidence": "index.html"
+    },
+    {
+      "from": "web.menu",
+      "to": "web.studio",
+      "via": "The studio",
+      "evidence": "index.html"
+    },
+    {
+      "from": "web.menu",
+      "to": "web.giftCards",
+      "via": "Gift cards",
+      "evidence": "index.html"
+    },
+    {
+      "from": "web.menu",
+      "to": "web.account",
+      "via": "Account",
+      "evidence": "index.html"
+    },
+    {
+      "from": "web.home",
+      "to": "web.classes",
+      "via": "Find a class",
+      "evidence": "index.html"
+    },
+    {
+      "from": "web.home",
+      "to": "web.class",
+      "via": "This week",
+      "evidence": "index.html"
+    },
+    {
+      "from": "web.classes",
+      "to": "web.class",
+      "via": "Class card",
+      "evidence": "classes.html"
+    },
+    {
+      "from": "web.class",
+      "to": "web.book",
+      "via": "Book a place",
+      "evidence": "classes/wheel.html"
+    },
+    {
+      "from": "web.book",
+      "to": "web.booked",
+      "via": "Confirm booking",
+      "evidence": "book.html",
+      "text": "Confirm booking"
+    },
+    {
+      "from": "web.booked",
+      "to": "web.account",
+      "via": "See your bookings",
+      "evidence": "booked.html"
+    },
+    {
+      "from": "web.account",
+      "to": "web.giftCards",
+      "via": "Use a gift card",
+      "evidence": "account.html"
+    },
+    {
+      "from": "app.home",
+      "to": "app.tabs",
+      "via": "",
+      "evidence": "app/index.html"
+    },
+    {
+      "from": "app.tabs",
+      "to": "app.schedule",
+      "via": "My classes",
+      "evidence": "app/index.html"
+    },
+    {
+      "from": "app.tabs",
+      "to": "app.profile",
+      "via": "Profile",
+      "evidence": "app/index.html"
+    },
+    {
+      "from": "app.home",
+      "to": "app.ticket",
+      "via": "Your next class",
+      "evidence": "app/index.html"
+    },
+    {
+      "from": "app.home",
+      "to": "app.class",
+      "via": "More classes",
+      "evidence": "app/index.html"
+    },
+    {
+      "from": "app.schedule",
+      "to": "app.ticket",
+      "via": "Booked class",
+      "evidence": "app/schedule.html"
+    },
+    {
+      "from": "app.class",
+      "to": "app.ticket",
+      "via": "Book a place",
+      "evidence": "app/class.html"
+    }
+  ],
+  "ignored": [
+    "classes/"
+  ]
+}
