@@ -1,5 +1,6 @@
 // Reading and writing a project's screentrail/ folder.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -46,7 +47,7 @@ export const loadState = (p) => (existsSync(p.stateFile) ? readJson(p.stateFile)
 export function recordShot(p, id, info) {
   mkdirSync(p.shots, { recursive: true });
   const state = loadState(p);
-  state[id] = { ...info, commit: headCommit(p.root), at: new Date().toISOString() };
+  state[id] = { ...info, commit: headCommit(p.root), edited: editedFiles(p.root), at: new Date().toISOString() };
   writeFileSync(p.stateFile, JSON.stringify(state, null, 2) + "\n");
 }
 
@@ -62,6 +63,29 @@ export function git(root, ...args) {
   }
 }
 const headCommit = (root) => git(root, "rev-parse", "HEAD")?.trim() ?? null;
+
+const list = (text) => (text ?? "").split("\0").filter(Boolean);
+const fingerprint = (root, file) => {
+  try {
+    return createHash("sha1").update(readFileSync(join(root, file))).digest("hex").slice(0, 12);
+  } catch {
+    return null;
+  }
+};
+
+/** Files that differ from the last commit right now, so a picture of unfinished work does not look old once it is committed. */
+function editedFiles(root) {
+  const files = [...list(git(root, "diff", "--relative", "--name-only", "-z", "HEAD")), ...list(git(root, "ls-files", "-o", "--exclude-standard", "-z"))];
+  return Object.fromEntries(files.map((f) => [f, fingerprint(root, f)]));
+}
+
+/** Files whose content is not what it was when a picture was taken, or null when that commit no longer exists. */
+export function changedSince(root, { commit, edited = {} }, cache = new Map()) {
+  if (!cache.has(commit)) cache.set(commit, git(root, "diff", "--relative", "--name-only", "-z", commit));
+  const diff = cache.get(commit);
+  if (diff === null) return null;
+  return new Set([...list(diff), ...Object.keys(edited)].filter((f) => !(f in edited) || edited[f] !== fingerprint(root, f)));
+}
 
 /** Path of a screenshot, whichever format it was saved in. */
 export function shotFile(p, name) {

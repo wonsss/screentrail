@@ -67,11 +67,14 @@ function clickInPage({ selector, text, all }) {
   return found.length;
 }
 
-async function prepare(page, steps = []) {
+export async function prepare(page, steps = []) {
   for (const step of steps) {
     if (step.wait) await sleep(step.wait);
-    else if (step.click || step.clickText || step.clickAll) {
-      const n = await page.run(clickInPage, { selector: step.click ?? step.clickAll, text: step.clickText, all: !!step.clickAll });
+    else if (step.clickAll) {
+      // Opening one group can reveal another. Finding nothing is fine: a site may remember what was open.
+      for (let i = 0; i < 5 && (await page.run(clickInPage, { selector: step.clickAll, all: true })); i++) await sleep(600);
+    } else if (step.click || step.clickText) {
+      const n = await page.run(clickInPage, { selector: step.click, text: step.clickText });
       if (!n) throw new Error(`nothing to click for ${JSON.stringify(step)}`);
       await sleep(600);
     } else throw new Error(`unknown step ${JSON.stringify(step)}`);
@@ -128,7 +131,7 @@ export async function capture(p, map, only, log) {
         const origin = process.env.SCREENTRAIL_ORIGIN ?? settings.origin ?? map.web?.origin;
         if (!/^https?:\/\//.test(origin ?? "")) throw new UserError(`Set ${platform}.origin in screens.json to the address the project runs at, such as http://localhost:3000.`);
         const viewport = settings.viewport ?? (platform === "app" ? [390, 844] : [1280, 800]);
-        const page = await browser.newPage({ viewport, scale: platform === "app" ? 2 : 1, mobile: platform === "app", block: [...ANALYTICS, ...(settings.block ?? [])] });
+        const page = await browser.newPage({ viewport, scale: platform === "app" ? 2 : 1, mobile: platform === "app", colorScheme: settings.colorScheme, block: [...ANALYTICS, ...(settings.block ?? [])] });
         log(`${platform}: ${list.length} screen(s) from ${origin}`);
         for (const s of list) {
           const url = address(s);
@@ -153,7 +156,7 @@ export async function capture(p, map, only, log) {
               for (const link of map.links.filter((l) => l.from === owner.id)) {
                 const target = map.screens.find((x) => x.id === link.to);
                 if (!link.selector && !link.text && (target.kind || !(target.route ?? target.url)?.startsWith("/"))) continue;
-                const pattern = routePattern(target.route ?? target.url.split(/[?#]/)[0]);
+                const pattern = target.match ?? routePattern(target.route ?? target.url.split(/[?#]/)[0]);
                 const avoid = isDynamic(target.route) ? map.screens.filter((x) => x.platform === platform && x.route && !isDynamic(x.route)).map((x) => routePattern(x.route)) : [];
                 const scopes = owner.scope ? [owner.scope] : owner.kind ? ["nav,aside,header,footer", "body"] : ["main", "body"];
                 const ask = { selector: link.selector, text: link.text, pattern, avoid, scopes };
@@ -193,12 +196,19 @@ export async function capture(p, map, only, log) {
     log(`app: ${byDevice.length} screen(s) on ${device.name}`);
     for (const s of byDevice) {
       const web = s.webview && map.screens.find((x) => x.id === s.webview);
-      const url = address(s) ?? (web && address(web));
+      // A screen with no address of its own is opened through the app's general web view screen.
+      const page = web && address(web);
+      const url = s.url ?? (page && !s.route && map.app?.webviewUrl ? map.app.webviewUrl.replace("{path}", encodeURIComponent(page)) : isDynamic(s.route) ? page || address(s) : address(s) ?? page);
       if (!url) {
         fail(s, "no address. Give it a url the app's deep links accept");
         continue;
       }
       try {
+        if (web) {
+          // Opened on top of another web view, some apps keep showing the old page.
+          device.open("/");
+          await sleep(2500);
+        }
         device.open(url);
         await sleep(map.app?.waitMs ?? (s.webview ? 8000 : 4000));
         save(s.id, device.screenshot(), device.ext);

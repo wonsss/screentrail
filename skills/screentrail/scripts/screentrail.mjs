@@ -4,9 +4,9 @@ import { existsSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { build } from "./lib/build.mjs";
 import { capture } from "./lib/capture.mjs";
-import { check } from "./lib/check.mjs";
+import { check, outdated } from "./lib/check.mjs";
 import { openForLogin, profileDir } from "./lib/chrome.mjs";
-import { UserError, loadMap, project, saveMap } from "./lib/map.mjs";
+import { UserError, loadMap, project, saveMap, shotFile } from "./lib/map.mjs";
 import { isDynamic, scan } from "./lib/routes.mjs";
 
 const HELP = `screentrail: a map of your app's real screens and the buttons between them
@@ -15,6 +15,7 @@ const HELP = `screentrail: a map of your app's real screens and the buttons betw
   login                     open a browser window to sign in; later captures reuse that session
   logout                    delete that session
   capture [id…]             photograph all screens, or only these
+  capture --changed         only screens whose code changed, or that have no picture
   check                     list mistakes, new screens and out-of-date pictures
   build                     write screentrail/index.html
   open                      build, then open it
@@ -84,7 +85,14 @@ const commands = {
     log("Session deleted.");
   },
   async capture() {
-    const { ok, failed } = await capture(p, loadMap(p), rest, log);
+    const map = loadMap(p);
+    const ids = rest.filter((x) => x !== "--changed");
+    if (ids.length < rest.length) {
+      const old = new Set(outdated(p, map).changed.map((x) => x.id));
+      ids.push(...map.screens.filter((s) => old.has(s.id) || (!s.kind && !s.shotOf && !shotFile(p, s.id))).map((s) => s.id));
+      if (!ids.length) return log("Every picture is up to date.");
+    }
+    const { ok, failed } = await capture(p, map, ids, log);
     log(`${ok} captured, ${failed} failed`);
     if (failed) process.exitCode = 1;
   },
@@ -92,11 +100,13 @@ const commands = {
     const r = check(p, loadMap(p));
     list("Fix", r.errors);
     list("In the code but not on the map", r.unmapped);
-    list("Capture again: the screen's file changed", r.changed);
+    list('Pictures older than the code: run "capture --changed"', r.changed);
+    list("Shared components changed: capture screens where it shows", r.shared);
+    if (r.logic) log(`\nShared files without markup also changed: ${r.logic}`);
     list("No picture yet", r.uncaptured);
     list("Check the button position: the picture is newer", r.moved);
     list("No path from the start screen", r.unreachable);
-    if (!Object.values(r).some((x) => x.length)) log("The map matches the code.");
+    if (!Object.values(r).some((x) => x.length || x > 0)) log("The map matches the code.");
     if (r.errors.length) process.exitCode = 1;
   },
   build() {

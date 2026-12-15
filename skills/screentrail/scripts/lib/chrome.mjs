@@ -98,13 +98,14 @@ export async function launch(root) {
     if (child.exitCode === null) child.kill("SIGKILL");
   };
 
-  async function newPage({ viewport, scale = 1, mobile = false, block = [] }) {
+  async function newPage({ viewport, scale = 1, mobile = false, colorScheme = "light", block = [] }) {
     const { targetId } = await send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const call = (method, params) => send(method, params, sessionId);
     await call("Page.enable");
     await call("Network.enable");
     if (block.length) await call("Network.setBlockedURLs", { urls: block });
+    await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: colorScheme }] });
     const resize = ([width, height]) => call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile });
     await resize(viewport);
     return {

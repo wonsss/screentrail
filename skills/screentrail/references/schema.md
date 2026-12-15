@@ -23,12 +23,13 @@
 | `title` | What a user would call this screen |
 | `route` | The address as the code writes it: `/items/:id`, `/docs/*slug` |
 | `url` | A real address to capture, such as `/items/42`. Only needed when `route` has a `:` or `*` and no captured screen links to it. |
+| `match` | Regular expression for the addresses this screen answers, when `route` also fits other pages |
 | `source` | The screen's file. `check` uses it to notice changes. |
 | `webview` | App screens only: the id of the web screen it shows |
 | `kind` | `menu` for a menu or tab bar, `entry` for a way in from outside, such as a push notification. These are drawn as labels without a picture. |
 | `shotOf` | For a menu: the screen whose picture shows it |
 | `note` | One sentence shown beside the screen |
-| `before` | Steps to run before the picture: `{"click": "css"}`, `{"clickText": "Accept"}`, `{"clickAll": "css"}`, `{"wait": 1000}` |
+| `before` | Steps to run before the picture: `{"click": "css"}`, `{"clickText": "Accept"}`, `{"clickAll": "css"}` (repeats until nothing matches, for nested closed menus), `{"wait": 1000}` |
 | `scope` | CSS selector: look for this screen's links only inside it |
 | `viewport` | `[width, height]` for this screen only |
 | `origin` | When this screen runs at another address than the rest |

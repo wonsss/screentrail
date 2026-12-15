@@ -142,17 +142,21 @@ const LINK = [
 ];
 const IMPORT = /(?:from\s*|import\s*\(?\s*|require\(\s*)["']([^"']+)["']/g;
 
-function reader(root, files) {
+function reader(root, files, pkgs = []) {
   const set = new Set(files);
   const cache = new Map();
+  const named = pkgs.filter((p) => p.name);
   const resolveImport = (from, spec, pkgDir) => {
+    const pkg = named.find((p) => spec === p.name || spec.startsWith(p.name + "/"));
     const bases = spec.startsWith(".")
       ? [posix.join(posix.dirname(from), spec)]
       : /^[@~]\//.test(spec)
         ? ["", "src", "app"].map((d) => posix.join(pkgDir, d, spec.slice(2)))
         : spec.startsWith("$lib/")
           ? [posix.join(pkgDir, "src/lib", spec.slice(5))]
-          : [];
+          : pkg
+            ? ["src", ""].map((d) => posix.join(pkg.dir, d, spec.slice(pkg.name.length + 1)))
+            : [];
     for (const base of bases)
       for (const end of ["", ".tsx", ".ts", ".jsx", ".js", ".vue", ".svelte", ".astro", "/index.tsx", "/index.ts", "/index.jsx", "/index.js"]) {
         if (set.has(base + end) && CODE.test(base + end)) return base + end;
@@ -167,7 +171,7 @@ function reader(root, files) {
     const text = read(join(root, f));
     const links = LINK.flatMap((re) => [...text.matchAll(re)].map((m) => m[1]));
     const tabs = [...text.matchAll(/\b(?:Tabs\.Screen|NativeTabs\.Trigger|TabTrigger|Drawer\.Screen)\b[^>]*?\bname\s*=\s*\{?\s*["'`]([^"'`]+)["'`]/gs)].map((m) => m[1]);
-    const imports = [...text.matchAll(IMPORT)].map((m) => resolveImport(f, m[1], pkgDir)).filter(Boolean);
+    const imports = [...text.replace(/\b(?:import|export)\s+type\b[^;"']*["'][^"']+["']/g, "").matchAll(IMPORT)].map((m) => resolveImport(f, m[1], pkgDir)).filter(Boolean);
     const info = { links, tabs, imports };
     cache.set(f, info);
     return info;
@@ -216,11 +220,8 @@ function nameOf(route) {
   return { slug: camel(list) || "screen", title: isDynamic(last.at(-1)) ? `${label} detail` : label };
 }
 
-/** Everything the code says about screens: { screens, links, frameworks } */
-export function scan(root, only = []) {
-  const within = only.map((d) => d.replace(/^\.\//, "").replace(/\/*$/, "/"));
-  const files = listFiles(root).filter((f) => !within.length || within.some((d) => f.startsWith(d)));
-  const pkgs = files
+function packages(root, files) {
+  return files
     .filter((f) => posix.basename(f) === "package.json")
     .map((f) => {
       let json = {};
@@ -230,6 +231,31 @@ export function scan(root, only = []) {
       return { dir: posix.dirname(f) === "." ? "" : posix.dirname(f), name: json.name, deps: deps(json) };
     })
     .sort((a, b) => b.dir.length - a.dir.length);
+}
+const LAYOUT = /(^|\/)(_?layout|\+layout)\.(tsx|jsx|ts|js|svelte)$/;
+
+/** For each screen file: every file it is built from, through imports and the layouts around it. */
+export function dependencies(root, sources) {
+  const files = listFiles(root);
+  const pkgs = packages(root, files);
+  // Unlike the link scan, this also follows imports into the repository's own packages.
+  const info = reader(root, files, pkgs);
+  const layouts = files.filter((f) => LAYOUT.test(f));
+  const out = new Map();
+  for (const source of new Set(sources)) {
+    const pkgDir = pkgs.find((p) => !p.dir || source.startsWith(p.dir + "/"))?.dir ?? "";
+    const seen = new Set([source, ...layouts.filter((l) => source.startsWith(posix.dirname(l) + "/"))]);
+    for (const f of seen) if (CODE.test(f)) for (const i of info(f, pkgs.find((p) => !p.dir || f.startsWith(p.dir + "/"))?.dir ?? pkgDir).imports) seen.add(i);
+    out.set(source, seen);
+  }
+  return out;
+}
+
+/** Everything the code says about screens: { screens, links, frameworks } */
+export function scan(root, only = []) {
+  const within = only.map((d) => d.replace(/^\.\//, "").replace(/\/*$/, "/"));
+  const files = listFiles(root).filter((f) => !within.length || within.some((d) => f.startsWith(d)));
+  const pkgs = packages(root, files);
   const owner = (f) => pkgs.find((p) => !p.dir || f.startsWith(p.dir + "/"));
   const screens = [];
   const layouts = [];

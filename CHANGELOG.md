@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- `check` follows imports, so it knows which screens a changed component affects. Files used by many screens are named once.
+- `capture --changed` photographs only those screens.
+- Pictures taken before a commit stay current after it.
+- `app.webviewUrl` opens web pages through an app's general web view screen.
+- Browser captures use light mode unless `colorScheme` says otherwise, whatever the computer is set to.
+- `clickAll` opens nested groups.
+- `screentrail/NOTES.md` holds a project's own capture rules.
+
 ## 0.1.0
 
 First release.

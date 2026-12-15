@@ -8,6 +8,7 @@ Settings go under `web` and `app` in `screens.json`.
 | `viewport` | `[width, height]` | web 1280×800, app in a browser 390×844 |
 | `waitMs` | Wait after a page loads | 1200 (simulator 4000) |
 | `delayMs` | Pause between screens | 1000 |
+| `colorScheme` | `"light"` or `"dark"`, for browser captures | light |
 | `block` | More request patterns to block, such as `"*stats.example.com*"`. Common analytics services are blocked already. | none |
 
 `SCREENTRAIL_ORIGIN` overrides the origin for one run. `CHROME_PATH` chooses the browser.
@@ -21,6 +22,8 @@ Set `app.capture`:
 - `"android"`: the running emulator or device. Needs `adb` on the PATH. Set `app.package` if several apps answer the same links.
 
 `ios` and `android` open each screen through a deep link made from `app.scheme` and the screen's address: `kiln` and `/items/42` become `kiln:///items/42`. Give a screen a full `url` such as `kiln://item?id=42` if the app uses another form. `app.device` picks one device by name (iOS) or serial number (Android).
+
+If the app has one general screen that shows any web page, set `app.webviewUrl` to its address, such as `"/webview?path={path}"`. App screens with a `webview` and neither `route` nor `url` are opened through it.
 
 React Navigation screens have names, not addresses. Give each one a `url` its linking configuration accepts.
 

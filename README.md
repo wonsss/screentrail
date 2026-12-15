@@ -30,6 +30,10 @@ Then ask your agent, in any words:
 
 > Make a screen map of this app.
 
+Later, after some work on the code:
+
+> Update the screen map.
+
 You need Node 20+ and Chrome, Edge, Brave or Chromium. Screentrail has no npm dependencies.
 
 ## What you get
@@ -38,7 +42,7 @@ You need Node 20+ and Chrome, Edge, Brave or Chromium. Screentrail has no npm de
 - **The button, not only the line.** Every way out of a screen is numbered on its picture.
 - **How do I get here?** Pick a screen and follow the fewest taps from home, step by step.
 - **App and web side by side.** If an app screen is really a web page inside the app, the two are paired.
-- **A map that knows when it is old.** `check` lists new screens, deleted files, pictures older than the code, and screens nothing leads to.
+- **Updates that touch only what changed.** Change a component, and Screentrail finds the screens that import it and photographs just those. It also lists new screens, deleted files and screens nothing leads to.
 - **One file to send.** `export` makes a single HTML page that opens anywhere.
 
 <picture>

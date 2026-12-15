@@ -195,7 +195,7 @@ function place(list, way) {
     names.push({ text: T[platform], x: 0, y: top });
     const y0 = top + 52;
     let x = 0, bottom = y0;
-    const limit = Math.max(900, Math.sqrt(own.length) * 420);
+    const limit = Math.max(900, Math.sqrt(own.length) * 240);
     for (const col of [...new Set(own.map((s) => s.col))].sort((a, b) => a - b)) {
       let y = y0, width = 0;
       for (const s of own.filter((s) => s.col === col)) {

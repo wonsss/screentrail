@@ -18,6 +18,8 @@ node SKILL/scripts/screentrail.mjs <command>
 
 It needs Node 20+ and an installed Chrome, Edge, Brave or Chromium. There is nothing to npm install.
 
+If `screentrail/NOTES.md` exists, read it first: it holds this project's own rules for capturing.
+
 If `screentrail/screens.json` exists, go to **Update**. Otherwise start here.
 
 ## First map
@@ -42,10 +44,15 @@ If `screentrail/screens.json` exists, go to **Update**. Otherwise start here.
 
 ## Update
 
-1. Run `check`. It lists new screens, deleted files, screens whose file changed since their picture was taken, and screens nothing leads to.
+1. Run `check`. It follows imports from each screen's file, so it knows which pictures a code change affects, and lists new screens, deleted files and screens nothing leads to.
 2. Change `screens.json` by hand for those items only. `scan --json` prints what the code says now. Do not redraft the map: that would lose its names and links.
-3. `check` notices only changes in a screen's own file. If a shared component, style or layout changed, capture the screens that use it too.
-4. Run `capture` with those ids, look at the pictures, then run `check` and `open`.
+3. Run `capture --changed`. It photographs only the affected screens and those without a picture.
+4. "Shared components changed" names files that many screens use, such as a button or a layout. Read the diff. If the change is visible, capture a few screens that show it by id; if it is not (a type, a log line), leave them.
+5. Look at the new pictures, then run `check` and `open`.
+
+`check` cannot see changes that are not imported code: global CSS, images, and data from a server. Capture the affected screens by id.
+
+If you learn something about capturing this project that the next person needs (test data, an order of steps, a dialog to dismiss), write it in `screentrail/NOTES.md`.
 
 ## Report
 

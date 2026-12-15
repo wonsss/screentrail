@@ -73,7 +73,48 @@ test("check reports new, deleted and changed screens", () => {
   assert.equal(r.status, 1);
   assert.match(r.text, /its file is gone \(gone\.html\)/);
   assert.match(r.text, /\/new\.html {2}\(new\.html\)/);
-  assert.match(r.text, /file changed \(1\)\n {2}web\.studio/);
+  assert.match(r.text, /older than the code.* \(1\)\n {2}web\.studio/);
+});
+
+test("a change reaches the screens that import it, and shared files are named once", async () => {
+  const { outdated } = await import("../skills/screentrail/scripts/lib/check.mjs");
+  const { recordShot } = await import("../skills/screentrail/scripts/lib/map.mjs");
+  const root = mkdtempSync(join(tmpdir(), "screentrail-deps-"));
+  const write = (f, text) => {
+    mkdirSync(join(root, f, ".."), { recursive: true });
+    writeFileSync(join(root, f), text);
+  };
+  const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { cwd: root });
+  const commit = () => (git("add", "."), git("commit", "-qm", "x"));
+  write("package.json", "{}");
+  write("ui/package.json", '{"name":"@acme/ui"}');
+  write("ui/src/card.tsx", "1");
+  write("ui/src/button.tsx", "1");
+  write("web/package.json", "{}");
+  const names = ["a", "b", "c", "d", "e", "f"];
+  for (const n of names) write(`web/app/${n}/page.tsx`, `import "@acme/ui/button"; ${n === "a" ? 'import { C } from "../../card"; import type { T } from "../../types"' : ""}`);
+  write("web/card.tsx", 'export * from "@acme/ui/card"');
+  write("web/types.ts", "1");
+  git("init", "-q");
+  commit();
+  const p = project(root);
+  const map = { screens: names.map((n) => ({ id: `web.${n}`, platform: "web", title: n, source: `web/app/${n}/page.tsx` })), links: [] };
+  const shoot = () => names.forEach((n) => recordShot(p, `web.${n}`, {}));
+  shoot();
+  assert.deepEqual(outdated(p, map), { changed: [], shared: [] });
+
+  write("web/types.ts", "2");
+  write("ui/src/card.tsx", "2");
+  assert.deepEqual(outdated(p, map).changed, [{ id: "web.a", files: ["ui/src/card.tsx"] }]);
+  shoot();
+  assert.deepEqual(outdated(p, map).changed, [], "pictures of uncommitted work are current");
+  commit();
+  assert.deepEqual(outdated(p, map).changed, [], "and stay current once it is committed");
+
+  write("ui/src/button.tsx", "2");
+  const r = outdated(p, map);
+  assert.deepEqual(r.changed, []);
+  assert.deepEqual(r.shared.map((x) => [x.file, x.ids.length]), [["ui/src/button.tsx", 6]]);
 });
 
 test("user mistakes get a sentence, not a stack trace", () => {
@@ -129,6 +170,24 @@ test("capture, build and export the demo", { skip: !chrome && "no browser", time
   const shared = readFileSync(join(root, "screentrail/map.export.html"), "utf8");
   assert.match(shared, /data:image\/jpeg;base64/);
   assert.doesNotMatch(shared, /"evidence"|"source"|shots\//, "an exported map leaves file paths out");
+});
+
+test("nested closed menus are opened, and the picture is light by default", { skip: !chrome && "no browser", timeout: 60000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "screentrail-nested-"));
+  const { launch } = await import("../skills/screentrail/scripts/lib/chrome.mjs");
+  const { prepare } = await import("../skills/screentrail/scripts/lib/capture.mjs");
+  const browser = await launch(root);
+  try {
+    const page = await browser.newPage({ viewport: [800, 600] });
+    const group = (inner) => `<button aria-expanded=false onclick="this.ariaExpanded=true;this.nextSibling.hidden=false">x</button><div hidden>${inner}</div>`;
+    await page.goto(`data:text/html,${encodeURIComponent(group(group("<a href=/in>in</a>")))}`);
+    const step = { clickAll: "[aria-expanded=false]" };
+    await prepare(page, [step, step]);
+    assert.ok(await page.run("() => document.querySelector('a').getClientRects().length === 1"));
+    assert.equal(await page.run("() => matchMedia('(prefers-color-scheme: dark)').matches"), false);
+  } finally {
+    await browser.close();
+  }
 });
 
 test("a button further down gets its own picture, and failures are counted", { skip: !chrome && "no browser", timeout: 60000 }, async () => {
